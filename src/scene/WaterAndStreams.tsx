@@ -1,17 +1,17 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { Suspense, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { JAPANESE_THEME } from '../utils/japaneseTheme';
 import { computeGardenGrowth } from '../utils/growthMath';
 import { createLilyPadGeometry, createPetalGeometry } from './geometries';
+import { MODEL_TARGET_HEIGHTS } from './modelPaths';
+import { ModelErrorBoundary, PondGLB } from './ModelRegistry';
+import { LIGHTING_CONFIG } from './lightingConfig';
 import {
   GardenLayoutV2,
-  MAIN_STREAM_POINTS,
   POND_CENTER,
   POND_RX,
   POND_RZ,
-  TRIBUTARY_STREAM_POINTS,
-  WATERFALL_POS,
   groundHeightAt,
 } from './terrain';
 
@@ -20,54 +20,10 @@ interface WaterAndStreamsProps {
   growthRef: React.MutableRefObject<number>;
   completedSteps: number;
   reducedMotion: boolean;
+  castShadow?: boolean;
 }
 
-function createStreamRibbonGeometry(
-  points: [number, number][],
-  widthStart: number,
-  widthEnd: number,
-  segments = 44,
-): THREE.BufferGeometry {
-  const curve = new THREE.CatmullRomCurve3(
-    points.map(([x, z]) => new THREE.Vector3(x, groundHeightAt(x, z) + 0.22, z)),
-  );
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-
-  for (let i = 0; i <= segments; i++) {
-    const t = i / segments;
-    const p = curve.getPoint(t);
-    const tangent = curve.getTangent(t);
-    const nx = -tangent.z;
-    const nz = tangent.x;
-    const len = Math.hypot(nx, nz) || 1;
-    const halfW = THREE.MathUtils.lerp(widthStart, widthEnd, t) * 0.5;
-    const wx = (nx / len) * halfW;
-    const wz = (nz / len) * halfW;
-    const yL = Math.max(p.y, groundHeightAt(p.x - wx, p.z - wz) + 0.17);
-    const yR = Math.max(p.y, groundHeightAt(p.x + wx, p.z + wz) + 0.17);
-
-    positions.push(p.x - wx, yL, p.z - wz);
-    positions.push(p.x + wx, yR, p.z + wz);
-    uvs.push(0, t);
-    uvs.push(1, t);
-  }
-
-  for (let i = 0; i < segments; i++) {
-    const a = i * 2;
-    indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
-}
-
-const STREAM_VERTEX = `
+const POND_VERTEX = `
   varying vec2 vUv;
   void main() {
     vUv = uv;
@@ -75,48 +31,40 @@ const STREAM_VERTEX = `
   }
 `;
 
-const STREAM_FRAGMENT = `
+/**
+ * Calm standalone botanical pond water shader: gentle concentric ripples,
+ * soft teal-jade depth gradient, subtle sunlit shimmer, and feathered rim.
+ */
+const POND_FRAGMENT = `
   uniform float uTime;
-  uniform float uFlow;
+  uniform float uOpacity;
+  uniform float uSunStrength;
   uniform vec3 uShallow;
   uniform vec3 uDeep;
+  uniform vec3 uSunColor;
   varying vec2 vUv;
 
   void main() {
-    float edgeMask = smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x);
-    float head = smoothstep(uFlow + 0.04, uFlow - 0.06, vUv.y);
-    if (uFlow <= 0.005 || head <= 0.01) discard;
+    vec2 p = vUv * 2.0 - 1.0;
+    float r = length(p);
+    if (r > 1.0) discard;
 
-    float ripple1 = sin(vUv.y * 30.0 - uTime * 3.1 + sin(vUv.x * 9.0) * 1.1) * 0.5 + 0.5;
-    float ripple2 = sin(vUv.y * 46.0 - uTime * 4.4 - vUv.x * 11.0) * 0.5 + 0.5;
-    float foamHead = smoothstep(0.13, 0.0, abs(vUv.y - uFlow)) * 0.85;
-    float edgeFoam = (1.0 - edgeMask) * 0.52;
-    float shimmer = pow(ripple1 * ripple2, 1.4) * 0.72;
+    float ring1 = sin(r * 24.0 - uTime * 1.45) * 0.5 + 0.5;
+    float ring2 = sin(length(p - vec2(-0.32, 0.16)) * 20.0 - uTime * 1.15) * 0.5 + 0.5;
+    float ripple = pow(ring1 * 0.55 + ring2 * 0.45, 2.2) * (1.0 - r * 0.7);
+    float glint = smoothstep(0.66, 0.94, ripple) * 0.24;
 
-    vec3 baseCol = mix(uDeep, uShallow, 0.58 + 0.3 * (1.0 - edgeMask) + shimmer * 0.22);
-    vec3 col = mix(baseCol, vec3(0.96, 0.99, 1.0), clamp(shimmer * 0.72 + foamHead + edgeFoam * 0.45, 0.0, 0.92));
-    float alpha = head * smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x) * 0.96;
-    gl_FragColor = vec4(col, alpha);
-  }
-`;
+    // Warm golden-hour sunset reflection column rippling gently toward the viewer
+    float sunX = exp(-pow((p.x - 0.1) * 1.95, 2.0));
+    float sunWave = sin(p.y * 22.0 + uTime * 1.65 + p.x * 5.0) * 0.5 + 0.5;
+    float sunSparkle = sunX * (0.26 + smoothstep(0.28, 0.92, sunWave) * 0.74) * (1.0 - r * 0.48) * uSunStrength;
 
-const WATERFALL_FRAGMENT = `
-  uniform float uTime;
-  uniform float uFlow;
-  uniform vec3 uShallow;
-  varying vec2 vUv;
+    vec3 col = mix(uDeep, uShallow, 0.38 + (1.0 - r) * 0.4 + glint * 0.45);
+    col = mix(col, vec3(0.95, 0.98, 0.99), glint);
+    col = mix(col, uSunColor, clamp(sunSparkle * 0.78, 0.0, 0.85));
 
-  void main() {
-    if (uFlow <= 0.01) discard;
-    float vReach = smoothstep(1.0 - uFlow - 0.08, 1.0 - uFlow + 0.06, vUv.y);
-    float s1 = sin(vUv.x * 26.0 + sin(vUv.y * 12.0 + uTime * 4.0)) * 0.5 + 0.5;
-    float s2 = sin(vUv.y * 36.0 + uTime * 6.5) * 0.5 + 0.5;
-    float streak = pow(s1 * 0.6 + s2 * 0.4, 1.6);
-    float bottomFoam = smoothstep(0.28, 0.0, vUv.y) * 0.72;
-    float topFoam = smoothstep(0.82, 1.0, vUv.y) * 0.45;
-    vec3 col = mix(uShallow, vec3(0.96, 0.99, 1.0), clamp(streak * 0.72 + bottomFoam + topFoam, 0.0, 0.94));
-    float sideFade = smoothstep(0.0, 0.15, vUv.x) * smoothstep(1.0, 0.85, vUv.x);
-    gl_FragColor = vec4(col, vReach * sideFade * 0.92);
+    float edge = smoothstep(1.0, 0.86, r);
+    gl_FragColor = vec4(col, edge * uOpacity);
   }
 `;
 
@@ -153,21 +101,21 @@ function KoiFish({
     }
     grp.visible = true;
     const t = clock.getElapsedTime();
-    const speed = (reducedMotion ? 0.18 : 0.42) + (index % 3) * 0.07;
-    const ang = t * speed + index * 1.25;
-    const rx = (0.55 + (index % 3) * 0.28) * Math.min(1, g.pondFill * 1.15);
-    const rz = (0.36 + (index % 2) * 0.22) * Math.min(1, g.pondFill * 1.15);
+    const speed = (reducedMotion ? 0.16 : 0.36) + (index % 3) * 0.06;
+    const ang = t * speed + index * 1.28;
+    const rx = 0.52 + (index % 3) * 0.28;
+    const rz = 0.34 + (index % 2) * 0.22;
 
     const x = POND_CENTER[0] + Math.cos(ang) * rx;
     const z = POND_CENTER[1] + Math.sin(ang * (index % 2 === 0 ? 1 : 2)) * rz * (index % 2 === 0 ? 1 : 0.65);
     const dx = -Math.sin(ang) * rx;
     const dz = Math.cos(ang * (index % 2 === 0 ? 1 : 2)) * rz * (index % 2 === 0 ? 1 : 1.3);
 
-    grp.position.set(x, pondY - 0.025 + Math.sin(t * 2.2 + index) * 0.008, z);
+    grp.position.set(x, pondY - 0.025 + Math.sin(t * 2.0 + index) * 0.008, z);
     grp.rotation.y = Math.atan2(dx, dz);
-    grp.scale.setScalar(0.55 + g.koiActivity * 0.45);
+    grp.scale.setScalar(0.55 + g.koiActivity * 0.42);
     if (tailRef.current) {
-      tailRef.current.rotation.y = Math.sin(t * (reducedMotion ? 4 : 9.5) + index * 2) * 0.42;
+      tailRef.current.rotation.y = Math.sin(t * (reducedMotion ? 4 : 8.5) + index * 2) * 0.38;
     }
   });
 
@@ -190,26 +138,22 @@ function KoiFish({
 }
 
 /**
- * Magical awakening water system: waterfall cascade, main winding stream,
- * secondary left tributary, filling Koi Pond with swimming koi, lily pads,
- * and Focus Path Step 3 golden lotus ring.
+ * Standalone serene Japanese koi pond (`Pond.glb`) with subtle concentric ripple
+ * water animation, lily pads, swimming koi fish, and Focus Path Step 3 lotus ring.
+ * Waterfall cliff and stream ribbons removed per approved Stage 1 blueprint.
  */
 export function WaterAndStreams({
   layout,
   growthRef,
   completedSteps,
   reducedMotion,
+  castShadow = false,
 }: WaterAndStreamsProps) {
-  const pondSurfRef = useRef<THREE.Mesh>(null);
-  const foamRef = useRef<THREE.Mesh>(null);
   const lotusGroupRef = useRef<THREE.Group>(null);
   const rewardLotusRef = useRef<THREE.Group>(null);
 
   const geos = useMemo(() => {
     return {
-      mainStream: createStreamRibbonGeometry(MAIN_STREAM_POINTS, 0.84, 1.24, 48),
-      tribStream: createStreamRibbonGeometry(TRIBUTARY_STREAM_POINTS, 0.48, 0.74, 34),
-      waterfall: new THREE.PlaneGeometry(1.56, 2.72, 8, 16),
       lilyPad: createLilyPadGeometry(),
       lotusPetal: createPetalGeometry(0.14, 0.085, 0.045),
     };
@@ -221,70 +165,39 @@ export function WaterAndStreams({
     };
   }, [geos]);
 
-  const mainUniforms = useMemo(
+  const pondUniforms = useMemo(
     () => ({
       uTime: { value: 0 },
-      uFlow: { value: 0 },
+      uOpacity: { value: 0.78 },
+      uSunStrength: { value: LIGHTING_CONFIG.pond.sunGlintStrengthMorning as number },
       uShallow: { value: new THREE.Color(JAPANESE_THEME.waterShallow) },
       uDeep: { value: new THREE.Color(JAPANESE_THEME.waterDeep) },
-    }),
-    [],
-  );
-
-  const tribUniforms = useMemo(
-    () => ({
-      uTime: { value: 0 },
-      uFlow: { value: 0 },
-      uShallow: { value: new THREE.Color(JAPANESE_THEME.waterShallow) },
-      uDeep: { value: new THREE.Color(JAPANESE_THEME.waterDeep) },
-    }),
-    [],
-  );
-
-  const wfUniforms = useMemo(
-    () => ({
-      uTime: { value: 0 },
-      uFlow: { value: 0 },
-      uShallow: { value: new THREE.Color(JAPANESE_THEME.waterShallow) },
+      uSunColor: { value: new THREE.Color(LIGHTING_CONFIG.pond.sunGlintColor) },
     }),
     [],
   );
 
   const pondBaseY = useMemo(() => groundHeightAt(POND_CENTER[0], POND_CENTER[1]), []);
-  const wfY = useMemo(() => groundHeightAt(WATERFALL_POS[0], WATERFALL_POS[1]), []);
+  const pondSurfaceY = pondBaseY + 0.36;
   const hasStep3Reward = completedSteps >= 3;
 
   useFrame(({ clock }) => {
-    const t = clock.getElapsedTime() * (reducedMotion ? 0.35 : 1);
+    const t = clock.getElapsedTime() * (reducedMotion ? 0.32 : 1);
     const g = computeGardenGrowth(growthRef.current);
 
-    mainUniforms.uTime.value = t;
-    mainUniforms.uFlow.value = g.streamFlow;
-    tribUniforms.uTime.value = t * 1.1;
-    tribUniforms.uFlow.value = g.tributaryFlow;
-    wfUniforms.uTime.value = t;
-    wfUniforms.uFlow.value = g.waterfallFlow;
-
-    if (pondSurfRef.current) {
-      const fill = g.pondFill;
-      pondSurfRef.current.visible = fill > 0.01;
-      const sx = POND_RX * (0.3 + fill * 0.78);
-      const sz = POND_RZ * (0.3 + fill * 0.78);
-      pondSurfRef.current.scale.set(sx, sz, 1);
-      pondSurfRef.current.position.y = pondBaseY + 0.12 + fill * 0.28;
-    }
-
-    if (foamRef.current) {
-      foamRef.current.visible = g.waterfallFlow > 0.3;
-      const pulse = 0.88 + Math.sin(t * 3.8) * 0.14;
-      foamRef.current.scale.set(0.95 * pulse * g.waterfallFlow, 0.68 * pulse * g.waterfallFlow, 1);
-    }
+    pondUniforms.uTime.value = t;
+    // Always calmly visible on landing; deepens in clarity as focus awakens
+    pondUniforms.uOpacity.value = 0.74 + g.pondFill * 0.18;
+    pondUniforms.uSunStrength.value = THREE.MathUtils.lerp(
+      LIGHTING_CONFIG.pond.sunGlintStrengthMorning,
+      LIGHTING_CONFIG.pond.sunGlintStrengthBloom,
+      g.sunWarmth,
+    );
 
     if (lotusGroupRef.current) {
-      const fill = g.pondFill;
-      lotusGroupRef.current.position.y = pondBaseY + 0.135 + fill * 0.28;
-      lotusGroupRef.current.visible = fill > 0.12;
-      lotusGroupRef.current.scale.setScalar(Math.max(0.01, Math.min(1, fill * 1.15)));
+      const vis = 0.38 + g.pondFill * 0.62;
+      lotusGroupRef.current.position.y = pondSurfaceY + 0.02;
+      lotusGroupRef.current.scale.setScalar(vis);
     }
 
     if (rewardLotusRef.current) {
@@ -296,70 +209,34 @@ export function WaterAndStreams({
     }
   });
 
-  const pondSurfaceY = pondBaseY + 0.4;
-
   return (
-    <group name="water-and-streams">
-      <mesh geometry={geos.mainStream}>
-        <shaderMaterial
-          uniforms={mainUniforms}
-          vertexShader={STREAM_VERTEX}
-          fragmentShader={STREAM_FRAGMENT}
-          transparent
-          depthWrite={false}
-          side={THREE.DoubleSide}
-        />
-      </mesh>
+    <group name="japanese-standalone-pond">
+      {/* Sculpted Japanese pond basin (Pond.glb) nestled cleanly in the meadow dip */}
+      <ModelErrorBoundary fallback={null}>
+        <Suspense fallback={null}>
+          <PondGLB
+            center={POND_CENTER}
+            baseY={pondBaseY}
+            targetWidth={MODEL_TARGET_HEIGHTS.pondWidth}
+            targetDepth={MODEL_TARGET_HEIGHTS.pondDepth}
+            targetHeight={MODEL_TARGET_HEIGHTS.pondHeight}
+            castShadow={castShadow}
+          />
+        </Suspense>
+      </ModelErrorBoundary>
 
-      <mesh geometry={geos.tribStream}>
-        <shaderMaterial
-          uniforms={tribUniforms}
-          vertexShader={STREAM_VERTEX}
-          fragmentShader={STREAM_FRAGMENT}
-          transparent
-          depthWrite={false}
-          side={THREE.DoubleSide}
-        />
-      </mesh>
-
+      {/* Calm animated ripple water surface */}
       <mesh
-        geometry={geos.waterfall}
-        position={[WATERFALL_POS[0], wfY + 1.18, WATERFALL_POS[1] + 0.82]}
-        rotation={[-0.24, -0.02, 0]}
-      >
-        <shaderMaterial
-          uniforms={wfUniforms}
-          vertexShader={STREAM_VERTEX}
-          fragmentShader={WATERFALL_FRAGMENT}
-          transparent
-          depthWrite={false}
-          side={THREE.DoubleSide}
-        />
-      </mesh>
-
-      <mesh
-        ref={foamRef}
-        position={[WATERFALL_POS[0], wfY + 0.26, WATERFALL_POS[1] + 1.25]}
+        position={[POND_CENTER[0], pondSurfaceY, POND_CENTER[1]]}
         rotation={[-Math.PI / 2, 0, 0]}
+        scale={[POND_RX * 1.02, POND_RZ * 1.02, 1]}
       >
-        <circleGeometry args={[1.08, 22]} />
-        <meshBasicMaterial color="#F2FAFB" transparent opacity={0.86} depthWrite={false} />
-      </mesh>
-
-      <mesh
-        ref={pondSurfRef}
-        position={[POND_CENTER[0], pondBaseY + 0.06, POND_CENTER[1]]}
-        rotation={[-Math.PI / 2, 0, 0]}
-      >
-        <circleGeometry args={[1, 32]} />
-        <meshPhysicalMaterial
-          color={JAPANESE_THEME.waterShallow}
-          roughness={0.12}
-          metalness={0.08}
-          clearcoat={0.92}
-          clearcoatRoughness={0.1}
+        <planeGeometry args={[2, 2, 1, 1]} />
+        <shaderMaterial
+          uniforms={pondUniforms}
+          vertexShader={POND_VERTEX}
+          fragmentShader={POND_FRAGMENT}
           transparent
-          opacity={0.92}
           depthWrite={false}
         />
       </mesh>
@@ -387,16 +264,16 @@ export function WaterAndStreams({
         ))}
       </group>
 
-      {/* Focus Path Step 3 visual reward: radiant golden lotus ring around pond shore */}
-      <group ref={rewardLotusRef} position={[POND_CENTER[0], pondSurfaceY + 0.04, POND_CENTER[1]]}>
-        <mesh rotation={[-Math.PI / 2, 0, 0]} scale={[POND_RX * 0.96, POND_RZ * 0.92, 1]}>
-          <ringGeometry args={[0.84, 0.98, 42]} />
-          <meshBasicMaterial color="#FFE48A" transparent opacity={0.88} depthWrite={false} />
+      {/* Focus Path Step 3 visual reward: soft golden lotus ring around pond */}
+      <group ref={rewardLotusRef} position={[POND_CENTER[0], pondSurfaceY + 0.035, POND_CENTER[1]]}>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} scale={[POND_RX * 0.94, POND_RZ * 0.9, 1]}>
+          <ringGeometry args={[0.86, 0.98, 42]} />
+          <meshBasicMaterial color="#FFE48A" transparent opacity={0.78} depthWrite={false} />
         </mesh>
         {[0, 1, 2, 3, 4].map((idx) => {
           const a = (idx / 5) * Math.PI * 2 + 0.4;
-          const rx = Math.cos(a) * (POND_RX * 0.78);
-          const rz = Math.sin(a) * (POND_RZ * 0.76);
+          const rx = Math.cos(a) * (POND_RX * 0.76);
+          const rz = Math.sin(a) * (POND_RZ * 0.74);
           return (
             <group key={`rl-${idx}`} position={[rx, 0.015, rz]}>
               {[0, 1, 2, 3, 4, 5].map((p) => (
@@ -404,20 +281,20 @@ export function WaterAndStreams({
                   key={p}
                   geometry={geos.lotusPetal}
                   rotation={[1.05, (p / 6) * Math.PI * 2, 0]}
-                  scale={[1.45, 1.38, 1.38]}
+                  scale={[1.4, 1.32, 1.32]}
                 >
                   <meshStandardMaterial
                     color="#FFF0BC"
                     emissive="#FFC74D"
-                    emissiveIntensity={0.88}
+                    emissiveIntensity={0.82}
                     roughness={0.32}
                     side={THREE.DoubleSide}
                   />
                 </mesh>
               ))}
               <mesh position={[0, 0.04, 0]}>
-                <sphereGeometry args={[0.048, 8, 6]} />
-                <meshStandardMaterial color="#FFF6D1" emissive="#FFD25A" emissiveIntensity={1.2} />
+                <sphereGeometry args={[0.046, 8, 6]} />
+                <meshStandardMaterial color="#FFF6D1" emissive="#FFD25A" emissiveIntensity={1.1} />
               </mesh>
             </group>
           );

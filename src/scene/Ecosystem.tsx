@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { Suspense, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { QualityTier } from '../utils/detectSoftwareGl';
@@ -6,6 +6,8 @@ import { JAPANESE_THEME } from '../utils/japaneseTheme';
 import { computeGardenGrowth, computePlantProgress } from '../utils/growthMath';
 import { createDriftingPetalGeometry } from './geometries';
 import { POND_CENTER, PlantPlacement, TORII_ANCHOR, groundHeightAt } from './terrain';
+import { LIGHTING_CONFIG } from './lightingConfig';
+import { ModelErrorBoundary, useButterflyAsset, useFlyingGullAsset } from './ModelRegistry';
 
 interface EcosystemProps {
   plants: PlantPlacement[];
@@ -33,6 +35,16 @@ interface PollenBurstParticle {
   vz: number;
 }
 
+function ButterflyMeshGLB({ flapRef }: { flapRef: React.MutableRefObject<THREE.Group | null> }) {
+  const asset = useButterflyAsset();
+  if (!asset) return null;
+  return (
+    <group ref={flapRef}>
+      <mesh geometry={asset.geometry} material={asset.material} />
+    </group>
+  );
+}
+
 function ButterflyActor({
   color,
   plants,
@@ -53,6 +65,7 @@ function ButterflyActor({
   const grpRef = useRef<THREE.Group>(null);
   const leftRef = useRef<THREE.Mesh>(null);
   const rightRef = useRef<THREE.Mesh>(null);
+  const glbFlapRef = useRef<THREE.Group | null>(null);
 
   const navRef = useRef({
     targetPlantId: -1,
@@ -151,16 +164,23 @@ function ButterflyActor({
       grp.position.set(x, y, z);
     }
 
-    grp.scale.setScalar(0.78 + vis * 0.28);
+    grp.scale.setScalar(0.84 + vis * 0.34);
     const flapSpeed = nav.landed ? 2.4 : reducedMotion ? 6.0 : 12.5;
     const flapAmp = nav.landed ? 0.35 : 0.72;
-    const flap = Math.sin(t * flapSpeed + index * 2) * flapAmp + 0.22;
+    const flapWave = Math.sin(t * flapSpeed + index * 2);
+    const flap = flapWave * flapAmp + 0.22;
     if (leftRef.current) leftRef.current.rotation.z = flap;
     if (rightRef.current) rightRef.current.rotation.z = -flap;
+    if (glbFlapRef.current) {
+      // Unrigged GLB butterfly: combine wing-beat width squash + vertical lift + gentle banking
+      const beat = nav.landed ? 0.14 : 0.32;
+      glbFlapRef.current.scale.set(1 - Math.abs(flapWave) * beat, 1 + flapWave * (beat * 0.55), 1);
+      glbFlapRef.current.rotation.z = Math.sin(t * 2.2 + index) * 0.18;
+    }
   });
 
-  return (
-    <group ref={grpRef} position={[-3 + index * 2.5, 1.5, 0]}>
+  const proceduralButterfly = (
+    <>
       <mesh rotation={[Math.PI / 2, 0, 0]}>
         <capsuleGeometry args={[0.015, 0.085, 4, 6]} />
         <meshStandardMaterial color="#4A3F38" roughness={0.78} />
@@ -171,6 +191,16 @@ function ButterflyActor({
       <mesh ref={rightRef} geometry={wingGeo} position={[-0.01, 0, 0]} scale={[-1, 1, 1]}>
         <meshStandardMaterial color={color} roughness={0.44} side={THREE.DoubleSide} />
       </mesh>
+    </>
+  );
+
+  return (
+    <group ref={grpRef} position={[-3 + index * 2.5, 1.5, 0]}>
+      <ModelErrorBoundary fallback={proceduralButterfly}>
+        <Suspense fallback={proceduralButterfly}>
+          <ButterflyMeshGLB flapRef={glbFlapRef} />
+        </Suspense>
+      </ModelErrorBoundary>
     </group>
   );
 }
@@ -431,51 +461,110 @@ function PerchedBirds({
   );
 }
 
+function FlyingGullFlockGLB({
+  birds,
+  birdRefs,
+}: {
+  birds: { ox: number; oy: number; oz: number; scale: number; phase: number }[];
+  birdRefs: React.MutableRefObject<(THREE.Mesh | null)[]>;
+}) {
+  const asset = useFlyingGullAsset();
+  const silhouetteMat = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: '#6E6668',
+        transparent: true,
+        opacity: 0.72,
+      }),
+    [],
+  );
+
+  useEffect(() => () => silhouetteMat.dispose(), [silhouetteMat]);
+
+  if (!asset) return null;
+  return (
+    <>
+      {birds.map((b, i) => (
+        <mesh
+          key={`gull-${i}`}
+          ref={(el) => {
+            birdRefs.current[i] = el;
+          }}
+          geometry={asset.geometry}
+          material={silhouetteMat}
+          position={[b.ox, b.oy, b.oz]}
+          rotation={[0.05, Math.PI * 0.56, 0.08 * (i % 2 === 0 ? 1 : -1)]}
+          scale={b.scale}
+        />
+      ))}
+    </>
+  );
+}
+
 function DistantBirds({
-  growthRef,
   reducedMotion,
 }: {
   growthRef: React.MutableRefObject<number>;
   reducedMotion: boolean;
 }) {
   const grpRef = useRef<THREE.Group>(null);
+  const birdRefs = useRef<(THREE.Mesh | null)[]>([]);
   const birds = useMemo(
     () => [
-      { ox: 0, oy: 0.15, oz: 0 },
-      { ox: -0.9, oy: -0.1, oz: 0.4 },
-      { ox: -1.65, oy: 0.22, oz: -0.3 },
+      { ox: 0.0, oy: 0.32, oz: 0.0, scale: 0.76, phase: 0.0 },
+      { ox: 1.55, oy: 0.78, oz: -0.6, scale: 0.62, phase: 2.1 },
+      { ox: 2.45, oy: -0.22, oz: 0.4, scale: 0.56, phase: 4.3 },
     ],
     [],
   );
 
   useFrame(({ clock }) => {
     if (!grpRef.current) return;
-    const g = computeGardenGrowth(growthRef.current);
-    if (g.birdActivity <= 0.05) {
-      grpRef.current.visible = false;
-      return;
-    }
-    grpRef.current.visible = true;
     const t = clock.getElapsedTime();
-    const speed = reducedMotion ? 0.28 : 0.68;
-    const cycle = ((t * speed) % 34) - 17;
-    grpRef.current.position.set(cycle, 6.2 + Math.sin(t * 0.4) * 0.35, -16.5);
+    // Always softly present soaring in the distant upper-right bright sky (like reference)
+    grpRef.current.visible = true;
+    const drift = reducedMotion ? 0.08 : 0.22;
+    const glideX = 6.2 + Math.sin(t * drift * 0.35) * 3.8;
+    const glideY = 7.4 + Math.sin(t * 0.32) * 0.28;
+    grpRef.current.position.set(glideX, glideY, -24.0);
+
+    for (let i = 0; i < birds.length; i++) {
+      const mesh = birdRefs.current[i];
+      if (!mesh) continue;
+      const b = birds[i];
+      // Subtle graceful wing-beat & soaring bank oscillation
+      const flap = Math.sin(t * (reducedMotion ? 1.8 : 3.4) + b.phase);
+      mesh.position.y = b.oy + Math.sin(t * 1.1 + b.phase) * 0.14;
+      mesh.scale.set(b.scale, b.scale * (0.76 + flap * 0.28), b.scale);
+      mesh.rotation.z = flap * 0.12 + 0.06;
+      mesh.rotation.x = 0.06 + Math.cos(t * 0.7 + b.phase) * 0.04;
+    }
   });
 
-  return (
-    <group ref={grpRef}>
+  const proceduralBirds = (
+    <>
       {birds.map((b, i) => (
-        <group key={i} position={[b.ox, b.oy, b.oz]} scale={0.72}>
-          <mesh rotation={[0, 0, 0.32]} position={[-0.18, 0, 0]}>
-            <boxGeometry args={[0.42, 0.035, 0.08]} />
-            <meshBasicMaterial color="#6A786D" transparent opacity={0.55} />
+        <group key={i} position={[b.ox, b.oy, b.oz]} scale={b.scale * 0.8}>
+          <mesh rotation={[0, 0, 0.32]} position={[-0.2, 0, 0]}>
+            <boxGeometry args={[0.42, 0.032, 0.07]} />
+            <meshBasicMaterial color="#6E6668" transparent opacity={0.68} />
           </mesh>
-          <mesh rotation={[0, 0, -0.32]} position={[0.18, 0, 0]}>
-            <boxGeometry args={[0.42, 0.035, 0.08]} />
-            <meshBasicMaterial color="#6A786D" transparent opacity={0.55} />
+          <mesh rotation={[0, 0, -0.32]} position={[0.2, 0, 0]}>
+            <boxGeometry args={[0.42, 0.032, 0.07]} />
+            <meshBasicMaterial color="#6E6668" transparent opacity={0.68} />
           </mesh>
         </group>
       ))}
+    </>
+  );
+
+  return (
+    <group ref={grpRef} name="distant-gulls-glb" position={[6.2, 7.4, -24.0]}>
+      <ModelErrorBoundary fallback={proceduralBirds}>
+        <Suspense fallback={proceduralBirds}>
+          <FlyingGullFlockGLB birds={birds} birdRefs={birdRefs} />
+        </Suspense>
+      </ModelErrorBoundary>
     </group>
   );
 }
@@ -586,18 +675,28 @@ export function Ecosystem({
 
   const skyUniforms = useMemo(
     () => ({
-      uTopColor: { value: new THREE.Color(JAPANESE_THEME.skyTopMorning) },
-      uBottomColor: { value: new THREE.Color(JAPANESE_THEME.skyBottomMorning) },
-      uWarmGlow: { value: new THREE.Color('#F5DCAC') },
+      uZenithColor: { value: new THREE.Color(LIGHTING_CONFIG.sky.zenithMorning) },
+      uMidColor: { value: new THREE.Color(LIGHTING_CONFIG.sky.midMorning) },
+      uHorizonColor: { value: new THREE.Color(LIGHTING_CONFIG.sky.horizonMorning) },
+      uSunDir: { value: LIGHTING_CONFIG.sunDirection.clone() },
+      uSunCoreColor: { value: new THREE.Color(LIGHTING_CONFIG.sky.sunCoreColor) },
+      uSunHaloColor: { value: new THREE.Color(LIGHTING_CONFIG.sky.sunHaloColor) },
+      uCloudColor: { value: new THREE.Color(LIGHTING_CONFIG.sky.cloudTintMorning) },
+      uCloudHighlight: { value: new THREE.Color(LIGHTING_CONFIG.sky.cloudHighlightColor) },
       uWarmth: { value: 0 },
+      uTime: { value: 0 },
     }),
     [],
   );
 
-  const topM = useMemo(() => new THREE.Color(JAPANESE_THEME.skyTopMorning), []);
-  const topB = useMemo(() => new THREE.Color(JAPANESE_THEME.skyTopBloom), []);
-  const botM = useMemo(() => new THREE.Color(JAPANESE_THEME.skyBottomMorning), []);
-  const botB = useMemo(() => new THREE.Color(JAPANESE_THEME.skyBottomBloom), []);
+  const zenM = useMemo(() => new THREE.Color(LIGHTING_CONFIG.sky.zenithMorning), []);
+  const zenB = useMemo(() => new THREE.Color(LIGHTING_CONFIG.sky.zenithBloom), []);
+  const midM = useMemo(() => new THREE.Color(LIGHTING_CONFIG.sky.midMorning), []);
+  const midB = useMemo(() => new THREE.Color(LIGHTING_CONFIG.sky.midBloom), []);
+  const horM = useMemo(() => new THREE.Color(LIGHTING_CONFIG.sky.horizonMorning), []);
+  const horB = useMemo(() => new THREE.Color(LIGHTING_CONFIG.sky.horizonBloom), []);
+  const cldM = useMemo(() => new THREE.Color(LIGHTING_CONFIG.sky.cloudTintMorning), []);
+  const cldB = useMemo(() => new THREE.Color(LIGHTING_CONFIG.sky.cloudTintBloom), []);
 
   useFrame(({ clock }, delta) => {
     const dt = Math.min(delta, 0.05);
@@ -605,9 +704,12 @@ export function Ecosystem({
     const g = computeGardenGrowth(growthRef.current);
 
     if (skyMatRef.current) {
-      skyMatRef.current.uniforms.uTopColor.value.copy(topM).lerp(topB, g.sunWarmth);
-      skyMatRef.current.uniforms.uBottomColor.value.copy(botM).lerp(botB, g.sunWarmth);
+      skyMatRef.current.uniforms.uZenithColor.value.copy(zenM).lerp(zenB, g.sunWarmth);
+      skyMatRef.current.uniforms.uMidColor.value.copy(midM).lerp(midB, g.sunWarmth);
+      skyMatRef.current.uniforms.uHorizonColor.value.copy(horM).lerp(horB, g.sunWarmth);
+      skyMatRef.current.uniforms.uCloudColor.value.copy(cldM).lerp(cldB, g.sunWarmth);
       skyMatRef.current.uniforms.uWarmth.value = g.sunWarmth;
+      skyMatRef.current.uniforms.uTime.value = t;
     }
 
     if (pollenRef.current) {
@@ -707,17 +809,49 @@ export function Ecosystem({
             }
           `}
           fragmentShader={`
-            uniform vec3 uTopColor;
-            uniform vec3 uBottomColor;
-            uniform vec3 uWarmGlow;
+            uniform vec3 uZenithColor;
+            uniform vec3 uMidColor;
+            uniform vec3 uHorizonColor;
+            uniform vec3 uSunDir;
+            uniform vec3 uSunCoreColor;
+            uniform vec3 uSunHaloColor;
+            uniform vec3 uCloudColor;
+            uniform vec3 uCloudHighlight;
             uniform float uWarmth;
+            uniform float uTime;
             varying vec3 vWorldPos;
+
             void main() {
-              float h = normalize(vWorldPos).y;
-              float mixVal = smoothstep(-0.08, 0.65, h);
-              vec3 col = mix(uBottomColor, uTopColor, mixVal);
-              float sunDir = max(0.0, dot(normalize(vWorldPos), normalize(vec3(0.45, 0.32, -0.82))));
-              col += uWarmGlow * pow(sunDir, 5.0) * (0.14 + uWarmth * 0.22);
+              vec3 dir = normalize(vWorldPos);
+              float h = dir.y;
+
+              // 3-stop golden-hour sky gradient: warm cream-peach horizon → blush → dusty lavender-blue zenith
+              vec3 lowToMid = mix(uHorizonColor, uMidColor, smoothstep(0.02, 0.22, h));
+              vec3 col = mix(lowToMid, uZenithColor, smoothstep(0.18, 0.56, h));
+
+              // Atmospheric golden glow aligned strictly with DirectionalLight sunDirection
+              float sunDot = max(0.0, dot(dir, normalize(uSunDir)));
+              float wideGlow = pow(sunDot, 11.0) * (0.28 + uWarmth * 0.14);
+              float innerHalo = pow(sunDot, 64.0) * 0.58;
+              float sunDisc = smoothstep(0.99945, 0.99982, sunDot);
+              // Subtle painterly horizon haze softening lower edge of sun disc
+              float horizonFade = smoothstep(0.02, 0.1, h);
+
+              col = mix(col, uSunHaloColor, clamp(wideGlow * 0.72, 0.0, 0.58));
+              col += uSunHaloColor * innerHalo * 0.52 * horizonFade;
+              col = mix(col, uSunCoreColor, sunDisc * 0.96 * horizonFade);
+
+              // Subtle drifting wispy peach-lavender sunset clouds (zero textures/extra passes)
+              vec2 cuv = dir.xz / (max(0.14, h + 0.08));
+              cuv.x += uTime * 0.004;
+              float w1 = sin(cuv.x * 0.9 + cuv.y * 0.55) * 0.5 + 0.5;
+              float w2 = sin(cuv.x * 2.1 - cuv.y * 1.3 + 1.4) * 0.5 + 0.5;
+              float w3 = cos(cuv.x * 3.7 + cuv.y * 2.2 - 0.8) * 0.5 + 0.5;
+              float cloudShape = smoothstep(0.56, 0.84, w1 * 0.52 + w2 * 0.32 + w3 * 0.16);
+              float cloudMask = cloudShape * smoothstep(0.08, 0.22, h) * smoothstep(0.76, 0.32, h);
+              vec3 cloudCol = mix(uCloudColor, uCloudHighlight, pow(sunDot, 3.0) * 0.85);
+              col = mix(col, cloudCol, cloudMask * 0.42);
+
               gl_FragColor = vec4(col, 1.0);
             }
           `}

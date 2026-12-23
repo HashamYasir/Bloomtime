@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { Suspense, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { QualityTier } from '../utils/detectSoftwareGl';
@@ -12,6 +12,7 @@ import {
   groundHeightAt,
 } from './terrain';
 import { GardenTextureSet } from './textures';
+import { InstancedRocksGLB, InstancedStonePathwayGLB, ModelErrorBoundary } from './ModelRegistry';
 
 interface GardenTerrainProps {
   layout: GardenLayoutV2;
@@ -41,8 +42,8 @@ export function GardenTerrain({
   const castShadow = quality !== 'low';
 
   const geos = useMemo(() => {
-    const segs = quality === 'low' ? 54 : 72;
-    const ground = new THREE.PlaneGeometry(92, 92, segs, segs);
+    const segs = quality === 'low' ? 58 : 84;
+    const ground = new THREE.PlaneGeometry(112, 112, segs, segs);
     ground.rotateX(-Math.PI / 2);
     const pos = ground.attributes.position;
     const colors = new Float32Array(pos.count * 3);
@@ -52,15 +53,36 @@ export function GardenTerrain({
       const z = pos.getZ(i);
       const h = groundHeightAt(x, z);
       pos.setY(i, h);
+
+      // Gentle finite-difference slope cue for organic sunlit ridge / shaded hollow tinting
+      const hx = groundHeightAt(x + 0.6, z);
+      const hz = groundHeightAt(x, z + 0.6);
+      const slopeShade = THREE.MathUtils.clamp((h - hx) * 0.14 + (hz - h) * 0.08, -0.07, 0.07);
+
       const patch =
-        Math.sin(x * 0.24 + 1.1) * Math.cos(z * 0.22 - 0.5) * 0.048 +
-        Math.sin(x * 0.65 - z * 0.55) * 0.02;
-      const distFade = THREE.MathUtils.clamp((Math.hypot(x, z) - 8) / 26, 0, 1);
-      const luma = 0.96 + patch + h * 0.015 + distFade * 0.05;
+        Math.sin(x * 0.24 + 1.1) * Math.cos(z * 0.22 - 0.5) * 0.055 +
+        Math.sin(x * 0.65 - z * 0.55) * 0.026;
+      const distFade = THREE.MathUtils.clamp((Math.hypot(x, z) - 9) / 30, 0, 1);
+
+      // Subtle cool damp moss rim around the standalone pond
+      const pd = Math.hypot((x - 2.4) / 1.9, (z + 2.5) / 1.3);
+      const pondDamp = pd < 1.55 ? THREE.MathUtils.smoothstep(pd, 1.55, 0.92) : 0;
+
+      // Soft moss darkening beneath hero tree canopies for grounded depth
+      const treeShade = Math.max(
+        THREE.MathUtils.smoothstep(Math.hypot(x - 5.6, z + 2.4), 2.3, 0.35),
+        THREE.MathUtils.smoothstep(Math.hypot(x + 5.8, z + 4.4), 2.5, 0.35),
+        THREE.MathUtils.smoothstep(Math.hypot(x - 7.8, z + 5.4), 2.6, 0.4),
+      );
+
+      // Subtle elevation brightening on hill crests & cooling blue-sage shift in distance
+      const elevBoost = THREE.MathUtils.clamp(h * 0.036, -0.04, 0.1);
+      const luma = 0.96 + patch + slopeShade + elevBoost + distFade * 0.06 - treeShade * 0.11 - pondDamp * 0.1;
+
       cTmp.setRGB(
-        THREE.MathUtils.clamp(luma * (1.02 + patch * 0.4), 0.78, 1.08),
-        THREE.MathUtils.clamp(luma * 1.0, 0.8, 1.08),
-        THREE.MathUtils.clamp(luma * (0.94 + distFade * 0.09), 0.76, 1.06),
+        THREE.MathUtils.clamp(luma * (1.01 + patch * 0.35 - pondDamp * 0.1 - distFade * 0.04), 0.72, 1.1),
+        THREE.MathUtils.clamp(luma * (1.01 + pondDamp * 0.02 + treeShade * 0.03), 0.74, 1.1),
+        THREE.MathUtils.clamp(luma * (0.93 + distFade * 0.11 + pondDamp * 0.04), 0.7, 1.08),
       );
       colors[i * 3] = cTmp.r;
       colors[i * 3 + 1] = cTmp.g;
@@ -86,7 +108,7 @@ export function GardenTerrain({
       return disc;
     };
 
-    const soilPatches = PLANTING_BEDS.map((b) => makeSoilPatch(b.x, b.z, b.rx * 1.08, b.rz * 1.08, b.rot));
+    const soilPatches = PLANTING_BEDS.map((b) => makeSoilPatch(b.x, b.z, b.rx * 0.78, b.rz * 0.78, b.rot));
     return {
       ground,
       soilPatches,
@@ -147,8 +169,8 @@ export function GardenTerrain({
             map={textures.soilMap}
             bumpMap={textures.soilBump}
             bumpScale={0.03}
-            color="#FFFFFF"
-            opacity={0.78}
+            color="#C9CCBC"
+            opacity={0.44}
             roughness={0.96}
             metalness={0}
             transparent
@@ -160,14 +182,16 @@ export function GardenTerrain({
         </mesh>
       ))}
 
-      {/* Winding flagstone stepping-stone path + Focus Path Step 1 glowing rings */}
-      {STEPPING_STONES.map((st, i) => {
-        const sy = groundHeightAt(st.x, st.z);
-        return (
-          <group key={`path-${i}`} position={[st.x, sy, st.z]} rotation={[0, st.rotY, 0]}>
+      {/* Winding flagstone stepping-stone path (Stone_Pathway.glb) + Focus Path Step 1 glowing rings */}
+      {(() => {
+        const proceduralStones = STEPPING_STONES.map((st, i) => {
+          const sy = groundHeightAt(st.x, st.z);
+          return (
             <mesh
+              key={`ps-${i}`}
               geometry={geos.stone}
-              position={[0, -0.015, 0]}
+              position={[st.x, sy - 0.015, st.z]}
+              rotation={[0, st.rotY, 0]}
               scale={[st.rx, 0.06, st.rz]}
               receiveShadow={castShadow}
               castShadow={castShadow}
@@ -180,41 +204,68 @@ export function GardenTerrain({
                 roughness={0.86}
               />
             </mesh>
-            <mesh
-              ref={(el) => {
-                stoneRingRefs.current[i] = el;
-              }}
-              position={[0, 0.048, 0]}
-              rotation={[-Math.PI / 2, 0, 0]}
-              visible={false}
-            >
-              <ringGeometry args={[st.rx * 0.95, st.rx * 1.32, 22]} />
-              <meshBasicMaterial color="#FFDC7A" transparent opacity={0.88} depthWrite={false} />
-            </mesh>
-          </group>
+          );
+        });
+        return (
+          <ModelErrorBoundary fallback={<>{proceduralStones}</>}>
+            <Suspense fallback={<>{proceduralStones}</>}>
+              <InstancedStonePathwayGLB
+                stones={STEPPING_STONES}
+                getHeight={groundHeightAt}
+                castShadow={castShadow}
+              />
+            </Suspense>
+          </ModelErrorBoundary>
+        );
+      })()}
+
+      {STEPPING_STONES.map((st, i) => {
+        const sy = groundHeightAt(st.x, st.z);
+        return (
+          <mesh
+            key={`path-ring-${i}`}
+            ref={(el) => {
+              stoneRingRefs.current[i] = el;
+            }}
+            position={[st.x, sy + 0.058, st.z]}
+            rotation={[-Math.PI / 2, 0, st.rotY]}
+            visible={false}
+          >
+            <ringGeometry args={[st.rx * 1.02, st.rx * 1.38, 22]} />
+            <meshBasicMaterial color="#FFDC7A" transparent opacity={0.88} depthWrite={false} />
+          </mesh>
         );
       })}
 
-      {/* Mossy waterfall cliff boulders & pond shoreline pebbles */}
-      {layout.rocks.map((rk, i) => (
-        <mesh
-          key={`rk-${i}`}
-          geometry={geos.stone}
-          position={[rk.x, rk.y - 0.03, rk.z]}
-          rotation={[0, rk.rotY, 0]}
-          scale={[rk.sx, rk.sy, rk.sz]}
-          castShadow={castShadow}
-          receiveShadow={castShadow}
-        >
-          <meshStandardMaterial
-            map={textures.stoneMap}
-            bumpMap={textures.stoneBump}
-            bumpScale={0.035}
-            color={rk.colorHex}
-            roughness={0.88}
-          />
-        </mesh>
-      ))}
+      {/* Mossy waterfall cliff boulders & pond shoreline pebbles (Rocks.glb) */}
+      {(() => {
+        const proceduralRocks = layout.rocks.map((rk, i) => (
+          <mesh
+            key={`rk-${i}`}
+            geometry={geos.stone}
+            position={[rk.x, rk.y - 0.03, rk.z]}
+            rotation={[0, rk.rotY, 0]}
+            scale={[rk.sx, rk.sy, rk.sz]}
+            castShadow={castShadow}
+            receiveShadow={castShadow}
+          >
+            <meshStandardMaterial
+              map={textures.stoneMap}
+              bumpMap={textures.stoneBump}
+              bumpScale={0.035}
+              color={rk.colorHex}
+              roughness={0.88}
+            />
+          </mesh>
+        ));
+        return (
+          <ModelErrorBoundary fallback={<>{proceduralRocks}</>}>
+            <Suspense fallback={<>{proceduralRocks}</>}>
+              <InstancedRocksGLB rocks={layout.rocks} castShadow={castShadow} />
+            </Suspense>
+          </ModelErrorBoundary>
+        );
+      })()}
 
       {/* Mist-veiled distant hillside forest (LOD alpha-cutout sugi cedars, pines, sakura & maple accents) */}
       <group name="distant-hedgerow">

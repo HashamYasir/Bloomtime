@@ -4,7 +4,6 @@ import gsap from 'gsap';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { QualityTier } from '../utils/detectSoftwareGl';
-import { JAPANESE_THEME } from '../utils/japaneseTheme';
 import { buildGardenLayoutV2 } from './terrain';
 import { createGardenTexturesV2 } from './textures';
 import { GardenTerrain } from './GardenTerrain';
@@ -12,6 +11,9 @@ import { WaterAndStreams } from './WaterAndStreams';
 import { JapaneseVillage } from './JapaneseVillage';
 import { GardenFlora } from './GardenFlora';
 import { Ecosystem } from './Ecosystem';
+import { DistantMountains } from './DistantMountains';
+import { ProceduralDetails } from './ProceduralDetails';
+import { LIGHTING_CONFIG } from './lightingConfig';
 
 interface GardenSceneProps {
   progress: number;
@@ -58,8 +60,12 @@ export function GardenScene({
     const pmrem = new THREE.PMREMGenerator(gl);
     const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envTarget.texture;
-    scene.environmentIntensity = 0.28;
-    scene.fog = new THREE.Fog(JAPANESE_THEME.fogMorning, 18, 48);
+    scene.environmentIntensity = LIGHTING_CONFIG.environmentIntensity;
+    scene.fog = new THREE.Fog(
+      LIGHTING_CONFIG.fog.colorMorning,
+      LIGHTING_CONFIG.fog.near,
+      LIGHTING_CONFIG.fog.far,
+    );
     return () => {
       scene.environment = null;
       envTarget.dispose();
@@ -163,10 +169,17 @@ export function GardenScene({
     };
   }, [isSoftGl, gl, invalidate]);
 
-  const sunM = useMemo(() => new THREE.Color(JAPANESE_THEME.sunMorning), []);
-  const sunB = useMemo(() => new THREE.Color(JAPANESE_THEME.sunBloom), []);
-  const fogM = useMemo(() => new THREE.Color(JAPANESE_THEME.fogMorning), []);
-  const fogB = useMemo(() => new THREE.Color(JAPANESE_THEME.fogBloom), []);
+  const sunM = useMemo(() => new THREE.Color(LIGHTING_CONFIG.keyLight.colorMorning), []);
+  const sunB = useMemo(() => new THREE.Color(LIGHTING_CONFIG.keyLight.colorBloom), []);
+  const fillM = useMemo(() => new THREE.Color(LIGHTING_CONFIG.fillLight.colorMorning), []);
+  const fillB = useMemo(() => new THREE.Color(LIGHTING_CONFIG.fillLight.colorBloom), []);
+  const fogM = useMemo(() => new THREE.Color(LIGHTING_CONFIG.fog.colorMorning), []);
+  const fogB = useMemo(() => new THREE.Color(LIGHTING_CONFIG.fog.colorBloom), []);
+  const fillLightRef = useRef<THREE.DirectionalLight>(null);
+  const sunBasePos = useMemo(
+    () => LIGHTING_CONFIG.sunDirection.clone().multiplyScalar(LIGHTING_CONFIG.sunLightDistance),
+    [],
+  );
 
   const perfRef = useRef({
     warmup: 45,
@@ -187,8 +200,25 @@ export function GardenScene({
     const p = growthRef.current;
     if (keyLightRef.current) {
       keyLightRef.current.color.copy(sunM).lerp(sunB, p);
-      keyLightRef.current.position.set(6.5 + p * 2.5, 9.2 - p * 1.5, 6.2 - p * 1.2);
-      keyLightRef.current.intensity = 1.44 + p * 0.28;
+      // Keep primary sunlight strictly aligned with the visible horizon sun direction
+      keyLightRef.current.position.set(
+        sunBasePos.x,
+        sunBasePos.y + 3.2 - p * 0.9,
+        sunBasePos.z,
+      );
+      keyLightRef.current.intensity = THREE.MathUtils.lerp(
+        LIGHTING_CONFIG.keyLight.intensityMorning,
+        LIGHTING_CONFIG.keyLight.intensityBloom,
+        p,
+      );
+    }
+    if (fillLightRef.current) {
+      fillLightRef.current.color.copy(fillM).lerp(fillB, p);
+      fillLightRef.current.intensity = THREE.MathUtils.lerp(
+        LIGHTING_CONFIG.fillLight.intensityMorning,
+        LIGHTING_CONFIG.fillLight.intensityBloom,
+        p,
+      );
     }
     if (scene.fog instanceof THREE.Fog) {
       scene.fog.color.copy(fogM).lerp(fogB, p);
@@ -227,33 +257,50 @@ export function GardenScene({
 
   return (
     <>
-      <color attach="background" args={[JAPANESE_THEME.fogMorning]} />
+      <color attach="background" args={[LIGHTING_CONFIG.fog.colorMorning]} />
 
-      <hemisphereLight args={['#DCEAE3', '#685C47', 0.74]} />
+      <hemisphereLight
+        args={[
+          LIGHTING_CONFIG.hemiLight.skyColor,
+          LIGHTING_CONFIG.hemiLight.groundColor,
+          LIGHTING_CONFIG.hemiLight.intensity,
+        ]}
+      />
       <directionalLight
         ref={keyLightRef}
-        position={[6.5, 9.2, 6.2]}
-        intensity={1.46}
-        color={JAPANESE_THEME.sunMorning}
+        position={[sunBasePos.x, sunBasePos.y + 3.2, sunBasePos.z]}
+        intensity={LIGHTING_CONFIG.keyLight.intensityMorning}
+        color={LIGHTING_CONFIG.keyLight.colorMorning}
         castShadow={castShadow}
         shadow-mapSize-width={shadowMapRes}
         shadow-mapSize-height={shadowMapRes}
-        shadow-camera-left={-10.5}
-        shadow-camera-right={10.5}
-        shadow-camera-top={10.5}
-        shadow-camera-bottom={-10.5}
+        shadow-camera-left={-11.5}
+        shadow-camera-right={11.5}
+        shadow-camera-top={11.5}
+        shadow-camera-bottom={-11.5}
         shadow-camera-near={1}
-        shadow-camera-far={34}
+        shadow-camera-far={54}
         shadow-bias={-0.0005}
-        shadow-normalBias={0.025}
+        shadow-normalBias={0.028}
+        shadow-radius={3}
       />
-      <directionalLight position={[-7.5, 5.2, -6.0]} intensity={0.44} color="#C8DFE4" />
+      <directionalLight
+        ref={fillLightRef}
+        position={LIGHTING_CONFIG.fillLight.position}
+        intensity={LIGHTING_CONFIG.fillLight.intensityMorning}
+        color={LIGHTING_CONFIG.fillLight.colorMorning}
+      />
 
       <Ecosystem
         plants={layout.plants}
         growthRef={growthRef}
         pollinationPulsesRef={pollinationPulsesRef}
         reducedMotion={reducedMotion}
+        quality={quality}
+      />
+
+      <DistantMountains
+        growthRef={growthRef}
         quality={quality}
       />
 
@@ -270,6 +317,7 @@ export function GardenScene({
         growthRef={growthRef}
         completedSteps={completedSteps}
         reducedMotion={reducedMotion}
+        castShadow={castShadow}
       />
 
       <JapaneseVillage
@@ -286,6 +334,14 @@ export function GardenScene({
         growthRef={growthRef}
         pollinationPulsesRef={pollinationPulsesRef}
         quality={quality}
+      />
+
+      <ProceduralDetails
+        textures={textures}
+        growthRef={growthRef}
+        reducedMotion={reducedMotion}
+        quality={quality}
+        castShadow={castShadow}
       />
     </>
   );

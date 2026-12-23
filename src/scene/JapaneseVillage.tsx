@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { Suspense, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { JAPANESE_THEME } from '../utils/japaneseTheme';
@@ -8,12 +8,100 @@ import {
   BRIDGE_ANCHOR,
   LANTERN_SPOTS,
   PAGODA_ANCHOR,
+  POND_CENTER,
   TORII_ANCHOR,
   VILLAGE_HOUSES,
   WISTERIA_ANCHOR,
   groundHeightAt,
 } from './terrain';
 import { GardenTextureSet } from './textures';
+import {
+  BridgeGLB,
+  House1GLB,
+  ModelErrorBoundary,
+  PragodaGLB,
+  useNormalizedStoneLantern,
+} from './ModelRegistry';
+import { LIGHTING_CONFIG } from './lightingConfig';
+
+function GlbStoneLanterns({
+  lanternMatsRef,
+  lanternHalosRef,
+  lanternsLitByTask,
+  glowCol,
+  castShadow,
+}: {
+  lanternMatsRef: React.MutableRefObject<(THREE.MeshStandardMaterial | null)[]>;
+  lanternHalosRef: React.MutableRefObject<(THREE.Mesh | null)[]>;
+  lanternsLitByTask: boolean;
+  glowCol: string;
+  castShadow: boolean;
+}) {
+  const { stoneGeo, fireboxGeo, glassGeo } = useNormalizedStoneLantern();
+
+  return (
+    <group name="stone-lanterns-glb">
+      {LANTERN_SPOTS.map((l, idx) => {
+        const ly = groundHeightAt(l.x, l.z);
+        return (
+          <group
+            key={`tl-glb-${idx}`}
+            position={[l.x, ly - 0.03, l.z]}
+            rotation={[0, idx * 0.9, 0]}
+            scale={l.scale * 0.9}
+          >
+            {stoneGeo && (
+              <mesh geometry={stoneGeo} castShadow={castShadow} receiveShadow={castShadow}>
+                <meshStandardMaterial color="#969285" roughness={0.9} metalness={0} />
+              </mesh>
+            )}
+            {fireboxGeo && (
+              <mesh geometry={fireboxGeo}>
+                <meshStandardMaterial
+                  ref={(el) => {
+                    lanternMatsRef.current[idx] = el;
+                  }}
+                  color="#F9E5B2"
+                  emissive={glowCol}
+                  emissiveIntensity={0.28}
+                  roughness={0.44}
+                  metalness={0}
+                />
+              </mesh>
+            )}
+            {glassGeo && (
+              <mesh geometry={glassGeo}>
+                <meshStandardMaterial
+                  color="#E8F0EE"
+                  transparent
+                  opacity={0.22}
+                  roughness={0.2}
+                  depthWrite={false}
+                  side={THREE.DoubleSide}
+                />
+              </mesh>
+            )}
+            <mesh
+              ref={(el) => {
+                lanternHalosRef.current[idx] = el;
+              }}
+              position={[0, 0.58, 0]}
+              visible={false}
+            >
+              <sphereGeometry args={[0.22, 10, 8]} />
+              <meshBasicMaterial
+                color={l.isReward && lanternsLitByTask ? '#FFD466' : glowCol}
+                transparent
+                opacity={l.isReward && lanternsLitByTask ? 0.28 : 0.16}
+                depthWrite={false}
+              />
+            </mesh>
+          </group>
+        );
+      })}
+    </group>
+  );
+}
 
 interface JapaneseVillageProps {
   textures: GardenTextureSet;
@@ -24,10 +112,8 @@ interface JapaneseVillageProps {
 }
 
 const VILLAGER_DATA = [
-  { x0: -1.4, x1: 2.8, z: -5.1, color: '#5D7085', speed: 0.16, phase: 0 },
-  { x0: 3.1, x1: -2.2, z: -4.95, color: '#B06A5C', speed: 0.13, phase: 1.8 },
-  { x0: -5.4, x1: -2.8, z: -5.15, color: '#6E7F63', speed: 0.14, phase: 3.1 },
-  { x0: 0.4, x1: 1.7, z: -2.15, color: '#C29A62', speed: 0.19, phase: 0.7 },
+  { x0: -1.4, x1: 1.6, z: -5.3, color: '#5D7085', speed: 0.14, phase: 0 },
+  { x0: 2.2, x1: -1.8, z: -5.1, color: '#B06A5C', speed: 0.12, phase: 1.8 },
 ];
 
 function VillagerActor({
@@ -118,7 +204,11 @@ export function JapaneseVillage({
 
   const pagodaY = useMemo(() => groundHeightAt(PAGODA_ANCHOR.x, PAGODA_ANCHOR.z), []);
   const toriiY = useMemo(() => groundHeightAt(TORII_ANCHOR.x, TORII_ANCHOR.z), []);
-  const bridgeY = useMemo(() => groundHeightAt(BRIDGE_ANCHOR.x, BRIDGE_ANCHOR.z), []);
+  const bridgeY = useMemo(() => {
+    const rimY = groundHeightAt(BRIDGE_ANCHOR.x, BRIDGE_ANCHOR.z);
+    const pondBase = groundHeightAt(POND_CENTER[0], POND_CENTER[1]);
+    return Math.max(rimY, pondBase + 0.24) + 0.08;
+  }, []);
   const wisteriaY = useMemo(() => groundHeightAt(WISTERIA_ANCHOR.x, WISTERIA_ANCHOR.z), []);
   const lanternsLitByTask = completedSteps >= 2;
   const glowCol = JAPANESE_THEME.lanternGlow;
@@ -130,15 +220,24 @@ export function JapaneseVillage({
 
     windowMatsRef.current.forEach((mat) => {
       if (!mat) return;
-      mat.emissiveIntensity = 0.06 + glowBase * 1.42;
+      mat.emissiveIntensity = THREE.MathUtils.lerp(
+        LIGHTING_CONFIG.emissive.windowBaseMorning,
+        LIGHTING_CONFIG.emissive.windowBaseBloom,
+        glowBase,
+      );
     });
 
     lanternMatsRef.current.forEach((mat, i) => {
       if (!mat) return;
       const isReward = LANTERN_SPOTS[i]?.isReward;
-      const boost = isReward && lanternsLitByTask ? 1.65 : 0;
+      const boost = isReward && lanternsLitByTask ? LIGHTING_CONFIG.emissive.lanternStep2Boost : 0;
       const flicker = Math.sin(t * 3.1 + i * 1.7) * 0.06;
-      mat.emissiveIntensity = Math.max(0.05, 0.1 + glowBase * 1.15 + boost + flicker);
+      const base = THREE.MathUtils.lerp(
+        LIGHTING_CONFIG.emissive.lanternBaseMorning,
+        LIGHTING_CONFIG.emissive.lanternBaseBloom,
+        glowBase,
+      );
+      mat.emissiveIntensity = Math.max(0.18, base + boost + flicker);
     });
 
     lanternHalosRef.current.forEach((mesh, i) => {
@@ -178,118 +277,127 @@ export function JapaneseVillage({
 
   return (
     <group name="japanese-village">
-      {/* 1. Three-tiered traditional wooden Pagoda crowning the upper-left temple hill */}
-      <group
-        name="temple-pagoda"
-        position={[PAGODA_ANCHOR.x, pagodaY - 0.12, PAGODA_ANCHOR.z]}
-        rotation={[0, PAGODA_ANCHOR.rotY, 0]}
-        scale={PAGODA_ANCHOR.scale}
-      >
-        {/* Stepped granite plinth */}
-        <mesh position={[0, 0.22, 0]} castShadow={castShadow} receiveShadow={castShadow}>
-          <boxGeometry args={[2.38, 0.44, 2.38]} />
-          <meshStandardMaterial
-            map={textures.stoneMap}
-            bumpMap={textures.stoneBump}
-            bumpScale={0.025}
-            color="#9B9B90"
-            roughness={0.92}
-          />
-        </mesh>
-        <mesh position={[0, 0.46, 0]}>
-          <boxGeometry args={[2.06, 0.08, 2.06]} />
-          <meshStandardMaterial map={textures.woodMap} color="#6A4D38" roughness={0.86} />
-        </mesh>
-        {[0, 1, 2].map((tier) => {
-          const s = 1 - tier * 0.2;
-          const yBase = 0.5 + tier * 1.18;
-          return (
-            <group key={`tier-${tier}`} position={[0, yBase, 0]} scale={[s, 1, s]}>
-              {/* Core plaster wall */}
-              <mesh position={[0, 0.42, 0]} castShadow={castShadow}>
-                <boxGeometry args={[1.64, 0.84, 1.64]} />
-                <meshStandardMaterial color="#F2ECE0" roughness={0.88} />
+      {/* 1. Temple Pagoda crowning the upper-left hill (merged Pragoda.glb + procedural fallback) */}
+      {(() => {
+        const proceduralPagoda = (
+          <group
+            name="temple-pagoda"
+            position={[PAGODA_ANCHOR.x, pagodaY - 0.12, PAGODA_ANCHOR.z]}
+            rotation={[0, PAGODA_ANCHOR.rotY, 0]}
+            scale={PAGODA_ANCHOR.scale}
+          >
+            {/* Stepped granite plinth */}
+            <mesh position={[0, 0.22, 0]} castShadow={castShadow} receiveShadow={castShadow}>
+              <boxGeometry args={[2.38, 0.44, 2.38]} />
+              <meshStandardMaterial
+                map={textures.stoneMap}
+                bumpMap={textures.stoneBump}
+                bumpScale={0.025}
+                color="#9B9B90"
+                roughness={0.92}
+              />
+            </mesh>
+            <mesh position={[0, 0.46, 0]}>
+              <boxGeometry args={[2.06, 0.08, 2.06]} />
+              <meshStandardMaterial map={textures.woodMap} color="#6A4D38" roughness={0.86} />
+            </mesh>
+            {[0, 1, 2].map((tier) => {
+              const s = 1 - tier * 0.2;
+              const yBase = 0.5 + tier * 1.18;
+              return (
+                <group key={`tier-${tier}`} position={[0, yBase, 0]} scale={[s, 1, s]}>
+                  <mesh position={[0, 0.42, 0]} castShadow={castShadow}>
+                    <boxGeometry args={[1.64, 0.84, 1.64]} />
+                    <meshStandardMaterial color="#F2ECE0" roughness={0.88} />
+                  </mesh>
+                  <mesh position={[0, 0.12, 0]}>
+                    <boxGeometry args={[1.88, 0.06, 1.88]} />
+                    <meshStandardMaterial color="#A83E33" roughness={0.76} />
+                  </mesh>
+                  <mesh position={[0, 0.42, 0.83]}>
+                    <planeGeometry args={[0.88, 0.46]} />
+                    <meshStandardMaterial
+                      ref={(el) => {
+                        windowMatsRef.current[tier] = el;
+                      }}
+                      color="#FAF0D4"
+                      emissive={glowCol}
+                      emissiveIntensity={0.22}
+                      roughness={0.48}
+                    />
+                  </mesh>
+                  {[-0.22, 0, 0.22].map((mx) => (
+                    <mesh key={`pm-${mx}`} position={[mx, 0.42, 0.84]}>
+                      <boxGeometry args={[0.026, 0.48, 0.02]} />
+                      <meshStandardMaterial color="#584030" roughness={0.85} />
+                    </mesh>
+                  ))}
+                  <mesh position={[0, 0.42, 0.84]}>
+                    <boxGeometry args={[0.9, 0.026, 0.02]} />
+                    <meshStandardMaterial color="#584030" roughness={0.85} />
+                  </mesh>
+                  {[
+                    [-0.82, 0.82],
+                    [0.82, 0.82],
+                    [-0.82, -0.82],
+                    [0.82, -0.82],
+                  ].map(([px, pz], idx) => (
+                    <mesh key={idx} position={[px, 0.42, pz]}>
+                      <boxGeometry args={[0.12, 0.88, 0.12]} />
+                      <meshStandardMaterial color="#A83E33" roughness={0.76} />
+                    </mesh>
+                  ))}
+                  <mesh position={[0, 0.84, 0]}>
+                    <boxGeometry args={[1.9, 0.08, 1.9]} />
+                    <meshStandardMaterial color="#614231" roughness={0.84} />
+                  </mesh>
+                  <mesh geometry={geos.pagodaRoof} position={[0, 0.84, 0]} castShadow={castShadow}>
+                    <meshStandardMaterial
+                      map={textures.roofTileMap}
+                      bumpMap={textures.roofTileBump}
+                      bumpScale={0.048}
+                      color="#9AA8B5"
+                      roughness={0.72}
+                      side={THREE.DoubleSide}
+                    />
+                  </mesh>
+                  {[
+                    [-1.36, 1.36],
+                    [1.36, 1.36],
+                  ].map(([bx, bz], bi) => (
+                    <mesh key={`bell-${bi}`} position={[bx, 0.82, bz]}>
+                      <coneGeometry args={[0.045, 0.08, 6]} />
+                      <meshStandardMaterial color="#C8A256" metalness={0.55} roughness={0.35} />
+                    </mesh>
+                  ))}
+                </group>
+              );
+            })}
+            <mesh position={[0, 4.78, 0]}>
+              <cylinderGeometry args={[0.03, 0.068, 1.08, 8]} />
+              <meshStandardMaterial color="#C49F55" metalness={0.62} roughness={0.34} />
+            </mesh>
+            {[0, 1, 2, 3].map((r) => (
+              <mesh key={`sr-${r}`} position={[0, 4.5 + r * 0.14, 0]} rotation={[Math.PI / 2, 0, 0]}>
+                <torusGeometry args={[0.085 - r * 0.01, 0.016, 6, 14]} />
+                <meshStandardMaterial color="#D4B064" metalness={0.6} roughness={0.35} />
               </mesh>
-              {/* Vermilion balcony railing collar */}
-              <mesh position={[0, 0.12, 0]}>
-                <boxGeometry args={[1.88, 0.06, 1.88]} />
-                <meshStandardMaterial color="#A83E33" roughness={0.76} />
-              </mesh>
-              {/* Warm glowing shoji lattice screen */}
-              <mesh position={[0, 0.42, 0.83]}>
-                <planeGeometry args={[0.88, 0.46]} />
-                <meshStandardMaterial
-                  ref={(el) => {
-                    windowMatsRef.current[tier] = el;
-                  }}
-                  color="#FAF0D4"
-                  emissive={glowCol}
-                  emissiveIntensity={0.22}
-                  roughness={0.48}
-                />
-              </mesh>
-              {[-0.22, 0, 0.22].map((mx) => (
-                <mesh key={`pm-${mx}`} position={[mx, 0.42, 0.84]}>
-                  <boxGeometry args={[0.026, 0.48, 0.02]} />
-                  <meshStandardMaterial color="#584030" roughness={0.85} />
-                </mesh>
-              ))}
-              <mesh position={[0, 0.42, 0.84]}>
-                <boxGeometry args={[0.9, 0.026, 0.02]} />
-                <meshStandardMaterial color="#584030" roughness={0.85} />
-              </mesh>
-              {/* Vermilion corner pillars + eaves bracket band */}
-              {[
-                [-0.82, 0.82],
-                [0.82, 0.82],
-                [-0.82, -0.82],
-                [0.82, -0.82],
-              ].map(([px, pz], idx) => (
-                <mesh key={idx} position={[px, 0.42, pz]}>
-                  <boxGeometry args={[0.12, 0.88, 0.12]} />
-                  <meshStandardMaterial color="#A83E33" roughness={0.76} />
-                </mesh>
-              ))}
-              <mesh position={[0, 0.84, 0]}>
-                <boxGeometry args={[1.9, 0.08, 1.9]} />
-                <meshStandardMaterial color="#614231" roughness={0.84} />
-              </mesh>
-              {/* Curved flared kawara tiled roof */}
-              <mesh geometry={geos.pagodaRoof} position={[0, 0.84, 0]} castShadow={castShadow}>
-                <meshStandardMaterial
-                  map={textures.roofTileMap}
-                  bumpMap={textures.roofTileBump}
-                  bumpScale={0.048}
-                  color="#9AA8B5"
-                  roughness={0.72}
-                  side={THREE.DoubleSide}
-                />
-              </mesh>
-              {/* Subtle bronze corner wind-bells (fūrin) */}
-              {[
-                [-1.36, 1.36],
-                [1.36, 1.36],
-              ].map(([bx, bz], bi) => (
-                <mesh key={`bell-${bi}`} position={[bx, 0.82, bz]}>
-                  <coneGeometry args={[0.045, 0.08, 6]} />
-                  <meshStandardMaterial color="#C8A256" metalness={0.55} roughness={0.35} />
-                </mesh>
-              ))}
-            </group>
-          );
-        })}
-        {/* Tiered bronze sōrin finial with rings */}
-        <mesh position={[0, 4.78, 0]}>
-          <cylinderGeometry args={[0.03, 0.068, 1.08, 8]} />
-          <meshStandardMaterial color="#C49F55" metalness={0.62} roughness={0.34} />
-        </mesh>
-        {[0, 1, 2, 3].map((r) => (
-          <mesh key={`sr-${r}`} position={[0, 4.5 + r * 0.14, 0]} rotation={[Math.PI / 2, 0, 0]}>
-            <torusGeometry args={[0.085 - r * 0.01, 0.016, 6, 14]} />
-            <meshStandardMaterial color="#D4B064" metalness={0.6} roughness={0.35} />
-          </mesh>
-        ))}
-      </group>
+            ))}
+          </group>
+        );
+        return (
+          <ModelErrorBoundary fallback={proceduralPagoda}>
+            <Suspense fallback={proceduralPagoda}>
+              <PragodaGLB
+                position={[PAGODA_ANCHOR.x, pagodaY, PAGODA_ANCHOR.z]}
+                rotY={PAGODA_ANCHOR.rotY}
+                scale={PAGODA_ANCHOR.scale}
+                castShadow={castShadow}
+              />
+            </Suspense>
+          </ModelErrorBoundary>
+        );
+      })()}
 
       {/* 2. Vermilion Torii Gate with sweeping curved kasagi lintel */}
       <group
@@ -332,67 +440,80 @@ export function JapaneseVillage({
         </mesh>
       </group>
 
-      {/* 3. Arched Japanese Bridge (Taiko-bashi) with planked deck, side beams & stone abutments */}
-      <group
-        name="arched-bridge"
-        position={[BRIDGE_ANCHOR.x, bridgeY + 0.02, BRIDGE_ANCHOR.z]}
-        rotation={[0, BRIDGE_ANCHOR.rotY, 0]}
-      >
-        {[-1.18, 1.18].map((ax, i) => (
-          <mesh key={`ab-${i}`} position={[ax, 0.04, 0]} receiveShadow={castShadow}>
-            <boxGeometry args={[0.32, 0.2, 1.05]} />
-            <meshStandardMaterial map={textures.stoneMap} color="#9C9A8E" roughness={0.92} />
-          </mesh>
-        ))}
-        {[-0.86, -0.43, 0, 0.43, 0.86].map((bx, i) => {
-          const archY = Math.cos((bx / 1.15) * (Math.PI * 0.46)) * 0.36;
-          const tilt = -Math.sin((bx / 1.15) * (Math.PI * 0.46)) * 0.38;
-          return (
-            <group key={`bd-${i}`} position={[bx, archY, 0]} rotation={[0, 0, tilt]}>
-              <mesh castShadow={castShadow} receiveShadow={castShadow}>
-                <boxGeometry args={[0.48, 0.09, 0.88]} />
-                <meshStandardMaterial
-                  map={textures.woodMap}
-                  bumpMap={textures.woodBump}
-                  bumpScale={0.025}
-                  color="#9C7552"
-                  roughness={0.82}
-                />
+      {/* 3. Arched Japanese Bridge (Bridge.glb + procedural fallback) */}
+      {(() => {
+        const proceduralBridge = (
+          <group
+            name="arched-bridge"
+            position={[BRIDGE_ANCHOR.x, bridgeY + 0.02, BRIDGE_ANCHOR.z]}
+            rotation={[0, BRIDGE_ANCHOR.rotY, 0]}
+          >
+            {[-1.18, 1.18].map((ax, i) => (
+              <mesh key={`ab-${i}`} position={[ax, 0.04, 0]} receiveShadow={castShadow}>
+                <boxGeometry args={[0.32, 0.2, 1.05]} />
+                <meshStandardMaterial map={textures.stoneMap} color="#9C9A8E" roughness={0.92} />
               </mesh>
-              {[-0.41, 0.41].map((rz, j) => (
-                <group key={j} position={[0, 0.22, rz]}>
-                  <mesh position={[0, -0.02, 0]} castShadow={castShadow}>
-                    <boxGeometry args={[0.062, 0.42, 0.062]} />
-                    <meshStandardMaterial color="#B94132" roughness={0.66} />
+            ))}
+            {[-0.86, -0.43, 0, 0.43, 0.86].map((bx, i) => {
+              const archY = Math.cos((bx / 1.15) * (Math.PI * 0.46)) * 0.36;
+              const tilt = -Math.sin((bx / 1.15) * (Math.PI * 0.46)) * 0.38;
+              return (
+                <group key={`bd-${i}`} position={[bx, archY, 0]} rotation={[0, 0, tilt]}>
+                  <mesh castShadow={castShadow} receiveShadow={castShadow}>
+                    <boxGeometry args={[0.48, 0.09, 0.88]} />
+                    <meshStandardMaterial
+                      map={textures.woodMap}
+                      bumpMap={textures.woodBump}
+                      bumpScale={0.025}
+                      color="#9C7552"
+                      roughness={0.82}
+                    />
                   </mesh>
-                  {/* Mid horizontal rail */}
-                  <mesh position={[0, 0.02, 0]}>
-                    <boxGeometry args={[0.52, 0.04, 0.045]} />
-                    <meshStandardMaterial color="#A83A2C" roughness={0.68} />
-                  </mesh>
-                  <mesh position={[0, 0.19, 0]} castShadow={castShadow}>
-                    <boxGeometry args={[0.54, 0.068, 0.078]} />
-                    <meshStandardMaterial color="#C64B3B" roughness={0.64} />
-                  </mesh>
-                  {/* Brass giboshi finial caps on crest & end posts */}
-                  {(i === 0 || i === 2 || i === 4) && (
-                    <mesh position={[0, 0.26, 0]}>
-                      <sphereGeometry args={[i === 2 ? 0.052 : 0.042, 8, 6]} />
-                      <meshStandardMaterial color="#D4B064" metalness={0.58} roughness={0.32} />
-                    </mesh>
-                  )}
+                  {[-0.41, 0.41].map((rz, j) => (
+                    <group key={j} position={[0, 0.22, rz]}>
+                      <mesh position={[0, -0.02, 0]} castShadow={castShadow}>
+                        <boxGeometry args={[0.062, 0.42, 0.062]} />
+                        <meshStandardMaterial color="#B94132" roughness={0.66} />
+                      </mesh>
+                      <mesh position={[0, 0.02, 0]}>
+                        <boxGeometry args={[0.52, 0.04, 0.045]} />
+                        <meshStandardMaterial color="#A83A2C" roughness={0.68} />
+                      </mesh>
+                      <mesh position={[0, 0.19, 0]} castShadow={castShadow}>
+                        <boxGeometry args={[0.54, 0.068, 0.078]} />
+                        <meshStandardMaterial color="#C64B3B" roughness={0.64} />
+                      </mesh>
+                      {(i === 0 || i === 2 || i === 4) && (
+                        <mesh position={[0, 0.26, 0]}>
+                          <sphereGeometry args={[i === 2 ? 0.052 : 0.042, 8, 6]} />
+                          <meshStandardMaterial color="#D4B064" metalness={0.58} roughness={0.32} />
+                        </mesh>
+                      )}
+                    </group>
+                  ))}
                 </group>
-              ))}
-            </group>
-          );
-        })}
-      </group>
+              );
+            })}
+          </group>
+        );
+        return (
+          <ModelErrorBoundary fallback={proceduralBridge}>
+            <Suspense fallback={proceduralBridge}>
+              <BridgeGLB
+                position={[BRIDGE_ANCHOR.x, bridgeY, BRIDGE_ANCHOR.z]}
+                rotY={BRIDGE_ANCHOR.rotY}
+                castShadow={castShadow}
+              />
+            </Suspense>
+          </ModelErrorBoundary>
+        );
+      })()}
 
-      {/* 4. Traditional wooden Machiya / Minka village houses */}
+      {/* 4. Traditional village houses: House_2 (inn), House_1 (east-cottage, west-home), tea-shop (procedural noren/steam) & tucked pavilion */}
       <group name="village-houses">
         {VILLAGE_HOUSES.map((house, idx) => {
           const hy = groundHeightAt(house.x, house.z);
-          return (
+          const proceduralHouse = (
             <group
               key={house.id}
               position={[house.x, hy - 0.12, house.z]}
@@ -462,29 +583,6 @@ export function JapaneseVillage({
                   <meshStandardMaterial color="#563E2F" roughness={0.86} />
                 </mesh>
               </group>
-              {house.floors === 2 && (
-                <group position={[0, house.h * 0.8 + 0.1, house.d * 0.5 + 0.015]}>
-                  <mesh>
-                    <planeGeometry args={[house.w * 0.52, 0.36]} />
-                    <meshStandardMaterial
-                      color="#FAF0D2"
-                      emissive={glowCol}
-                      emissiveIntensity={0.38}
-                      roughness={0.48}
-                    />
-                  </mesh>
-                  {[-0.24, 0, 0.24].map((frac) => (
-                    <mesh key={`um-${frac}`} position={[house.w * 0.52 * frac, 0, 0.012]}>
-                      <boxGeometry args={[0.024, 0.37, 0.018]} />
-                      <meshStandardMaterial color="#563E2F" roughness={0.86} />
-                    </mesh>
-                  ))}
-                  <mesh position={[0, 0, 0.012]}>
-                    <boxGeometry args={[house.w * 0.54, 0.024, 0.018]} />
-                    <meshStandardMaterial color="#563E2F" roughness={0.86} />
-                  </mesh>
-                </group>
-              )}
               {/* Curved flared kawara tiled roof */}
               <mesh
                 geometry={geos.houseRoof}
@@ -540,6 +638,23 @@ export function JapaneseVillage({
               )}
             </group>
           );
+
+          if (house.id === 'east-cottage') {
+            return (
+              <ModelErrorBoundary key={house.id} fallback={proceduralHouse}>
+                <Suspense fallback={proceduralHouse}>
+                  <House1GLB
+                    position={[house.x, hy, house.z]}
+                    rotY={house.rotY + Math.PI * 0.5}
+                    scale={1.0}
+                    castShadow={castShadow}
+                  />
+                </Suspense>
+              </ModelErrorBoundary>
+            );
+          }
+
+          return proceduralHouse;
         })}
       </group>
 
@@ -621,63 +736,80 @@ export function JapaneseVillage({
         </group>
       </group>
 
-      {/* 6. Six carved Granite Stone Lanterns (Tōrō) — 3 reward lanterns glow with Focus Path Step 2 */}
-      <group name="stone-lanterns">
-        {LANTERN_SPOTS.map((l, idx) => {
-          const ly = groundHeightAt(l.x, l.z);
-          return (
-            <group key={`tl-${idx}`} position={[l.x, ly - 0.04, l.z]} scale={l.scale}>
-              <mesh position={[0, 0.07, 0]} castShadow={castShadow}>
-                <cylinderGeometry args={[0.16, 0.21, 0.14, 8]} />
-                <meshStandardMaterial map={textures.stoneMap} color="#B4B1A5" roughness={0.9} />
-              </mesh>
-              <mesh position={[0, 0.35, 0]} castShadow={castShadow}>
-                <cylinderGeometry args={[0.052, 0.066, 0.48, 8]} />
-                <meshStandardMaterial map={textures.stoneMap} color="#A6A397" roughness={0.9} />
-              </mesh>
-              <mesh position={[0, 0.61, 0]}>
-                <boxGeometry args={[0.25, 0.05, 0.25]} />
-                <meshStandardMaterial map={textures.stoneMap} color="#969287" roughness={0.9} />
-              </mesh>
-              <mesh position={[0, 0.72, 0]}>
-                <boxGeometry args={[0.145, 0.18, 0.145]} />
-                <meshStandardMaterial
-                  ref={(el) => {
-                    lanternMatsRef.current[idx] = el;
-                  }}
-                  color="#FCF4DA"
-                  emissive={glowCol}
-                  emissiveIntensity={0.25}
-                  roughness={0.42}
-                />
-              </mesh>
-              <mesh
-                ref={(el) => {
-                  lanternHalosRef.current[idx] = el;
-                }}
-                position={[0, 0.72, 0]}
-                visible={false}
-              >
-                <sphereGeometry args={[0.32, 10, 8]} />
-                <meshBasicMaterial
-                  color={l.isReward && lanternsLitByTask ? '#FFD466' : glowCol}
-                  transparent
-                  opacity={l.isReward && lanternsLitByTask ? 0.42 : 0.24}
-                  depthWrite={false}
-                />
-              </mesh>
-              {/* Curved granite pagoda cap + small finial knob */}
-              <mesh geometry={geos.lanternRoof} position={[0, 0.81, 0]} castShadow={castShadow}>
-                <meshStandardMaterial map={textures.stoneMap} color="#8D8A7E" roughness={0.88} side={THREE.DoubleSide} />
-              </mesh>
-              <mesh position={[0, 0.98, 0]}>
-                <sphereGeometry args={[0.036, 7, 6]} />
-                <meshStandardMaterial map={textures.stoneMap} color="#7F7E73" roughness={0.88} />
-              </mesh>
-            </group>
-          );
-        })}
-      </group>
+      {/* 6. Six traditional Japanese Stone Lanterns (merged Stone_Lantern.glb + procedural fallback) */}
+      {(() => {
+        const proceduralLanterns = (
+          <group name="stone-lanterns">
+            {LANTERN_SPOTS.map((l, idx) => {
+              const ly = groundHeightAt(l.x, l.z);
+              return (
+                <group key={`tl-${idx}`} position={[l.x, ly - 0.04, l.z]} scale={l.scale}>
+                  <mesh position={[0, 0.07, 0]} castShadow={castShadow}>
+                    <cylinderGeometry args={[0.16, 0.21, 0.14, 8]} />
+                    <meshStandardMaterial map={textures.stoneMap} color="#B4B1A5" roughness={0.9} />
+                  </mesh>
+                  <mesh position={[0, 0.35, 0]} castShadow={castShadow}>
+                    <cylinderGeometry args={[0.052, 0.066, 0.48, 8]} />
+                    <meshStandardMaterial map={textures.stoneMap} color="#A6A397" roughness={0.9} />
+                  </mesh>
+                  <mesh position={[0, 0.61, 0]}>
+                    <boxGeometry args={[0.25, 0.05, 0.25]} />
+                    <meshStandardMaterial map={textures.stoneMap} color="#969287" roughness={0.9} />
+                  </mesh>
+                  <mesh position={[0, 0.72, 0]}>
+                    <boxGeometry args={[0.145, 0.18, 0.145]} />
+                    <meshStandardMaterial
+                      ref={(el) => {
+                        lanternMatsRef.current[idx] = el;
+                      }}
+                      color="#FCF4DA"
+                      emissive={glowCol}
+                      emissiveIntensity={0.25}
+                      roughness={0.42}
+                    />
+                  </mesh>
+                  <mesh
+                    ref={(el) => {
+                      lanternHalosRef.current[idx] = el;
+                    }}
+                    position={[0, 0.72, 0]}
+                    visible={false}
+                  >
+                    <sphereGeometry args={[0.32, 10, 8]} />
+                    <meshBasicMaterial
+                      color={l.isReward && lanternsLitByTask ? '#FFD466' : glowCol}
+                      transparent
+                      opacity={l.isReward && lanternsLitByTask ? 0.42 : 0.24}
+                      depthWrite={false}
+                    />
+                  </mesh>
+                  <mesh geometry={geos.lanternRoof} position={[0, 0.81, 0]} castShadow={castShadow}>
+                    <meshStandardMaterial map={textures.stoneMap} color="#8D8A7E" roughness={0.88} side={THREE.DoubleSide} />
+                  </mesh>
+                  <mesh position={[0, 0.98, 0]}>
+                    <sphereGeometry args={[0.036, 7, 6]} />
+                    <meshStandardMaterial map={textures.stoneMap} color="#7F7E73" roughness={0.88} />
+                  </mesh>
+                </group>
+              );
+            })}
+          </group>
+        );
+
+        return (
+          <ModelErrorBoundary fallback={proceduralLanterns}>
+            <Suspense fallback={proceduralLanterns}>
+              <GlbStoneLanterns
+                lanternMatsRef={lanternMatsRef}
+                lanternHalosRef={lanternHalosRef}
+                lanternsLitByTask={lanternsLitByTask}
+                glowCol={glowCol}
+                castShadow={castShadow}
+              />
+            </Suspense>
+          </ModelErrorBoundary>
+        );
+      })()}
 
       {/* 7. Subtle strolling village inhabitants */}
       <group name="villagers">

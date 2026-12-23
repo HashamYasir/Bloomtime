@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { Suspense, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { QualityTier } from '../utils/detectSoftwareGl';
@@ -16,11 +16,19 @@ import {
   BambooCulm,
   FernPlacement,
   GardenLayoutV2,
+  POND_CENTER,
   PlantPlacement,
   ShrubPlacement,
   TreePlacement,
 } from './terrain';
 import { GardenTextureSet } from './textures';
+import {
+  InstancedBambooGLB,
+  InstancedFlowersGLB,
+  MapleTreeGLB,
+  ModelErrorBoundary,
+  SakuraTreeGLB,
+} from './ModelRegistry';
 
 interface GardenFloraProps {
   layout: GardenLayoutV2;
@@ -951,21 +959,71 @@ export function GardenFlora({
         <meshStandardMaterial color="#FFFFFF" roughness={0.55} />
       </instancedMesh>
 
-      {/* Hero sculpted Japanese trees: Sakura, Momiji Maple & Cloud-Pruned Black Pine */}
-      {layout.trees.map((tr, i) => (
-        <JapaneseTree
-          key={`tree-${i}`}
-          data={tr}
-          textures={textures}
-          clusterGeo={geos.cluster}
-          growthRef={growthRef}
-          castShadow={castShadow}
-          quality={quality}
-        />
-      ))}
+      {/* Hero Japanese trees: GLB Sakura, GLB Momiji Maple (2 outer focal trees), & sculpted Black Pine */}
+      {layout.trees.map((tr, i) => {
+        const proceduralTree = (
+          <JapaneseTree
+            data={tr}
+            textures={textures}
+            clusterGeo={geos.cluster}
+            growthRef={growthRef}
+            castShadow={castShadow}
+            quality={quality}
+          />
+        );
+        if (tr.species === 'sakura') {
+          return (
+            <ModelErrorBoundary key={`tree-${i}`} fallback={proceduralTree}>
+              <Suspense fallback={proceduralTree}>
+                <SakuraTreeGLB
+                  position={[tr.x, tr.y, tr.z]}
+                  rotY={tr.rotY}
+                  scale={tr.scale}
+                  growthRef={growthRef}
+                  castShadow={castShadow}
+                  phase={tr.x * 0.7 + i * 1.1}
+                />
+              </Suspense>
+            </ModelErrorBoundary>
+          );
+        }
+        if (tr.species === 'maple') {
+          return (
+            <ModelErrorBoundary key={`tree-${i}`} fallback={proceduralTree}>
+              <Suspense fallback={proceduralTree}>
+                <MapleTreeGLB
+                  position={[tr.x, tr.y, tr.z]}
+                  rotY={tr.rotY}
+                  scale={tr.scale}
+                  growthRef={growthRef}
+                  castShadow={castShadow}
+                  phase={tr.x * 0.6 + i * 1.3}
+                />
+              </Suspense>
+            </ModelErrorBoundary>
+          );
+        }
+        return <group key={`tree-${i}`}>{proceduralTree}</group>;
+      })}
 
-      {/* Flanking jade bamboo groves with alpha-cutout leaf sprays */}
-      <BambooGrove culms={layout.bamboo} textures={textures} growthRef={growthRef} castShadow={castShadow} />
+      {/* Flanking jade bamboo groves (Instanced Bamboo.glb + procedural fallback) */}
+      {(() => {
+        const proceduralBamboo = (
+          <BambooGrove culms={layout.bamboo} textures={textures} growthRef={growthRef} castShadow={castShadow} />
+        );
+        return (
+          <ModelErrorBoundary fallback={proceduralBamboo}>
+            <Suspense fallback={proceduralBamboo}>
+              <InstancedBambooGLB
+                culms={layout.bamboo}
+                growthRef={growthRef}
+                quality={quality}
+                castShadow={castShadow}
+              />
+            </Suspense>
+          </ModelErrorBoundary>
+        );
+      })()}
 
       {/* Woodland fern rosettes */}
       {layout.ferns.map((fn, i) => (
@@ -990,19 +1048,39 @@ export function GardenFlora({
         />
       ))}
 
-      {/* Individually staggered Japanese flower plants across all beds */}
-      {layout.plants.map((pl) => (
-        <GardenPlant
-          key={`pl-${pl.id}`}
-          data={pl}
-          textures={textures}
-          growthRef={growthRef}
-          pollinationPulsesRef={pollinationPulsesRef}
-          petalGeo={geos.petal}
-          leafGeo={geos.leaf}
-          castShadow={castShadow}
-        />
-      ))}
+      {/* Instanced 7-variation Flowers.glb (5 clumps + 2 singles) with procedural fallback */}
+      {(() => {
+        const proceduralPlants = (
+          <>
+            {layout.plants.map((pl) => (
+              <GardenPlant
+                key={`pl-${pl.id}`}
+                data={pl}
+                textures={textures}
+                growthRef={growthRef}
+                pollinationPulsesRef={pollinationPulsesRef}
+                petalGeo={geos.petal}
+                leafGeo={geos.leaf}
+                castShadow={castShadow}
+              />
+            ))}
+          </>
+        );
+        return (
+          <ModelErrorBoundary fallback={proceduralPlants}>
+            <Suspense fallback={proceduralPlants}>
+              <InstancedFlowersGLB
+                plants={layout.plants}
+                growthRef={growthRef}
+                pollinationPulsesRef={pollinationPulsesRef}
+                pondCenter={POND_CENTER}
+                quality={quality}
+                castShadow={castShadow}
+              />
+            </Suspense>
+          </ModelErrorBoundary>
+        );
+      })()}
     </group>
   );
 }

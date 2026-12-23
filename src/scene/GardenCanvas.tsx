@@ -8,6 +8,7 @@ import {
   resolveQualityTier,
 } from '../utils/detectSoftwareGl';
 import { GardenScene } from './GardenScene';
+import { LIGHTING_CONFIG } from './lightingConfig';
 import { SvgGardenFallback } from '../components/SvgGardenFallback';
 
 interface GardenCanvasProps {
@@ -102,7 +103,7 @@ export function GardenCanvas({
             antialias: quality !== 'low' && !softGl,
             powerPreference: 'high-performance',
             toneMapping: THREE.ACESFilmicToneMapping,
-            toneMappingExposure: 0.96,
+            toneMappingExposure: LIGHTING_CONFIG.exposure,
             outputColorSpace: THREE.SRGBColorSpace,
             preserveDrawingBuffer: softGl,
           }}
