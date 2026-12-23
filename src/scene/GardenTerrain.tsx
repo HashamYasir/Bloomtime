@@ -13,6 +13,7 @@ import {
 } from './terrain';
 import { GardenTextureSet } from './textures';
 import { InstancedRocksGLB, InstancedStonePathwayGLB, ModelErrorBoundary } from './ModelRegistry';
+import { computeMood } from './mood';
 
 interface GardenTerrainProps {
   layout: GardenLayoutV2;
@@ -129,10 +130,9 @@ export function GardenTerrain({
   const hasStep1Reward = completedSteps >= 1;
 
   useFrame(({ clock }) => {
-    const g = computeGardenGrowth(growthRef.current);
+    const m = computeMood(growthRef.current);
     if (terrainMatRef.current) {
-      tmpColor.copy(dryColor).lerp(lushColor, g.terrainLushness);
-      terrainMatRef.current.color.copy(tmpColor);
+      terrainMatRef.current.color.set(m.terrainTint);
     }
 
     const t = clock.getElapsedTime();

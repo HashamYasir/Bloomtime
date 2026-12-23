@@ -2,10 +2,8 @@ import type { QualityTier } from '../utils/detectSoftwareGl';
 
 /**
  * Centralized registry of exact filenames currently inside `public/models/`.
- * 13 of 15 assets are actively integrated into the redesigned Japanese garden.
- * Excluded:
- * - `Pine_Tree.glb` (`tree_pine_orange_large` / `HalloweenBits`) — palette mismatch.
- * - `House_2.glb` (European half-timbered cottage with stone chimney) — architectural mismatch.
+ * All 12 active GLB assets are integrated into the Japanese garden.
+ * Removed unused/mismatched assets (`House_1.glb`, `House_2.glb`, `Pine_Tree.glb`).
  */
 export const MODEL_PATHS = {
   sakuraTree: '/models/Sakura_Tree.glb',
@@ -16,15 +14,10 @@ export const MODEL_PATHS = {
   bridge: '/models/Bridge.glb',
   butterfly: '/models/Butterfly.glb',
   flyingGull: '/models/Flying_Gull.glb',
-  house1: '/models/House_1.glb',
   mapleTree: '/models/Maple_Tree.glb',
   pragoda: '/models/Pragoda.glb',
   rocks: '/models/Rocks.glb',
   stonePathway: '/models/Stone_Pathway.glb',
-
-  // Excluded to preserve authentic Japanese botanical garden cohesion
-  house2: '/models/House_2.glb',
-  pineTree: '/models/Pine_Tree.glb',
 } as const;
 
 export const ACTIVE_MODEL_PATHS = [
@@ -36,14 +29,13 @@ export const ACTIVE_MODEL_PATHS = [
   MODEL_PATHS.bridge,
   MODEL_PATHS.butterfly,
   MODEL_PATHS.flyingGull,
-  MODEL_PATHS.house1,
   MODEL_PATHS.mapleTree,
   MODEL_PATHS.pragoda,
   MODEL_PATHS.rocks,
   MODEL_PATHS.stonePathway,
 ] as const;
 
-export const EXCLUDED_MODEL_PATHS = [MODEL_PATHS.pineTree, MODEL_PATHS.house2] as const;
+export const EXCLUDED_MODEL_PATHS = [] as const;
 
 /** Exact internal mesh/node names verified inside `public/models/Flowers.glb`. */
 export const FLOWER_CLUMP_NAMES = [
@@ -74,10 +66,9 @@ export const MODEL_TARGET_HEIGHTS = {
   flowerClump: 0.36,
   flowerSingle: 0.28,
   bamboo: 3.4,
-  bridgeSpan: 2.8,
+  bridgeSpan: 3.6,
   butterflySpan: 0.2,
   flyingGullSpan: 1.0,
-  house1: 1.8,
   pragoda: 5.4,
   stonePathwayHeight: 0.07,
 } as const;

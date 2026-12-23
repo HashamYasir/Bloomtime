@@ -36,10 +36,14 @@ function writeStorage(snapshot: PersistedSession): void {
   }
 }
 
-function getAutostartFlag(): boolean {
-  if (typeof window === 'undefined') return false;
+function consumeDevAutostartFlag(): boolean {
+  if (!import.meta.env?.DEV || typeof window === 'undefined') return false;
   try {
-    return new URLSearchParams(window.location.search).get('autostart') === '1';
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('autostart') !== '1') return false;
+    url.searchParams.delete('autostart');
+    window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    return true;
   } catch {
     return false;
   }
@@ -96,15 +100,17 @@ export interface BloomState {
   persistSnapshot: () => void;
 }
 
+const nowAtBoot = Date.now();
 const saved = readStorage();
-const autostart = getAutostartFlag();
+const hasExistingActiveSession = saved?.status === 'running' || saved?.status === 'paused';
+const autostart = !hasExistingActiveSession && consumeDevAutostartFlag();
 
 const initialMode: TimerMode = autostart ? 'focus' : (saved?.mode ?? 'focus');
 const initialDurationMinutes = saved?.durationMinutes ?? DEFAULT_FOCUS_MINUTES;
 const initialDurationMs = minutesToMs(initialDurationMinutes);
 const initialStatus: TimerStatus = autostart ? 'running' : (saved?.status ?? 'idle');
 const initialElapsedMs = autostart ? 0 : (saved?.elapsedMs ?? 0);
-const initialRunStarted = autostart ? Date.now() : null;
+const initialRunStarted = initialStatus === 'running' ? nowAtBoot : null;
 const initialGardenProgress =
   initialMode === 'break'
     ? 1
@@ -115,9 +121,10 @@ const initialGardenProgress =
 export const useBloomStore = create<BloomState>((set, get) => {
   const persist = (overrides?: Partial<PersistedSession>) => {
     const s = get();
+    const now = Date.now();
     const currentElapsed =
       s.status === 'running'
-        ? computeElapsedMs(s.baseElapsedMs, s.runStartedAtMs, Date.now(), s.durationMs)
+        ? computeElapsedMs(s.baseElapsedMs, s.runStartedAtMs, now, s.durationMs)
         : s.elapsedMs;
     writeStorage({
       version: 4,
@@ -132,6 +139,7 @@ export const useBloomStore = create<BloomState>((set, get) => {
       reducedMotion: s.reducedMotion,
       qualityMode: s.qualityMode,
       focusPath: s.focusPath,
+      savedAtMs: now,
       ...overrides,
     });
   };

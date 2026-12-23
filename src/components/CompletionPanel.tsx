@@ -4,6 +4,9 @@ import { TimerMode, formatDurationLabel } from '../utils/timerMath';
 interface CompletionPanelProps {
   mode: TimerMode;
   durationMinutes: number;
+  focusTask?: string;
+  completedSteps?: number;
+  totalSteps?: number;
   onGrowAnother: () => void;
   onTakeBreak: () => void;
 }
@@ -11,15 +14,19 @@ interface CompletionPanelProps {
 export function CompletionPanel({
   mode,
   durationMinutes,
+  focusTask,
+  completedSteps = 0,
+  totalSteps = 0,
   onGrowAnother,
   onTakeBreak,
 }: CompletionPanelProps) {
   const isBreakDone = mode === 'break';
+  const trimmedTask = focusTask?.trim() ?? '';
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex justify-center px-3 pb-[max(1.9rem,calc(env(safe-area-inset-bottom)+1.5rem))] sm:px-5 sm:pb-[max(2.25rem,calc(env(safe-area-inset-bottom)+1.65rem))] [@media(max-height:520px)]:pb-[max(1.45rem,calc(env(safe-area-inset-bottom)+1.2rem))]">
       <div
-        className="pointer-events-auto botanical-surface w-full max-w-[460px] rounded-[24px] p-5 text-center sm:p-6 [@media(max-height:520px)]:max-w-[600px] [@media(max-height:520px)]:px-5 [@media(max-height:520px)]:py-3.5"
+        className="pointer-events-auto botanical-surface w-full max-w-[440px] rounded-[24px] p-5 text-center transition-opacity duration-700 sm:p-6 [@media(max-height:520px)]:max-w-[560px] [@media(max-height:520px)]:px-5 [@media(max-height:520px)]:py-3.5"
         role="status"
         aria-live="polite"
       >
@@ -29,8 +36,15 @@ export function CompletionPanel({
         <p className="mt-1 text-sm text-[#5A6B5C] [@media(max-height:520px)]:text-xs">
           {isBreakDone
             ? `${formatDurationLabel(durationMinutes)} rest complete`
-            : `${formatDurationLabel(durationMinutes)} focused session complete`}
+            : `${formatDurationLabel(durationMinutes)} focused`}
         </p>
+
+        {!isBreakDone && (trimmedTask || totalSteps > 0) && (
+          <p className="mt-1.5 text-xs text-[#4C5D4F] [@media(max-height:520px)]:text-[11px]">
+            {trimmedTask ? `${trimmedTask}` : 'Focus Path'}
+            {totalSteps > 0 ? ` · ${completedSteps} / ${totalSteps} stones tended` : ''}
+          </p>
+        )}
 
         <div className="mt-4 flex flex-col gap-2.5 sm:flex-row [@media(max-height:520px)]:mt-3 [@media(max-height:520px)]:flex-row">
           <button

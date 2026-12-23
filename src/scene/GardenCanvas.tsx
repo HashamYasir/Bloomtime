@@ -1,22 +1,26 @@
-import { Component, ReactNode, useEffect, useMemo, useState } from 'react';
+import { Component, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
   QualityMode,
+  QualityTier,
   isSoftwareGl,
   isWebGlAvailable,
   resolveQualityTier,
 } from '../utils/detectSoftwareGl';
+import { useBloomStore } from '../store/useBloomStore';
 import { GardenScene } from './GardenScene';
 import { LIGHTING_CONFIG } from './lightingConfig';
 import { SvgGardenFallback } from '../components/SvgGardenFallback';
 
 interface GardenCanvasProps {
-  progress: number;
   gardenSeed: number;
+  completedCount: number;
   completedSteps: number;
+  finaleActive: boolean;
   reducedMotion: boolean;
   qualityMode: QualityMode;
+  isRunning: boolean;
 }
 
 class SceneErrorBoundary extends Component<
@@ -31,7 +35,7 @@ class SceneErrorBoundary extends Component<
     return { hasError: true };
   }
   componentDidCatch() {
-    // Graceful SVG fallback renders
+    // Graceful SVG fallback overlay renders
   }
   render() {
     if (this.state.hasError) return this.props.fallback;
@@ -39,12 +43,19 @@ class SceneErrorBoundary extends Component<
   }
 }
 
+function LiveSvgFallback() {
+  const progress = useBloomStore((s) => s.gardenProgress);
+  return <SvgGardenFallback progress={progress} />;
+}
+
 export function GardenCanvas({
-  progress,
   gardenSeed,
+  completedCount,
   completedSteps,
+  finaleActive,
   reducedMotion,
   qualityMode,
+  isRunning,
 }: GardenCanvasProps) {
   const [contextLost, setContextLost] = useState(false);
   const [viewportWidth, setViewportWidth] = useState(() =>
@@ -52,85 +63,151 @@ export function GardenCanvas({
   );
   const webglSupported = useMemo(() => isWebGlAvailable(), []);
   const softGl = useMemo(() => isSoftwareGl(), []);
+  const canvasCleanupRef = useRef<(() => void) | null>(null);
+
+  // Track pending quality downgrade / resize changes and only apply tier rebuilds BETWEEN sessions.
+  const [autoDowngradeCount, setAutoDowngradeCount] = useState(0);
+  const pendingDowngradeRef = useRef(0);
 
   useEffect(() => {
-    setContextLost(false);
     const onResize = () => setViewportWidth(window.innerWidth);
     window.addEventListener('resize', onResize, { passive: true });
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  const [autoDowngradeCount, setAutoDowngradeCount] = useState(0);
+  useEffect(() => {
+    return () => {
+      canvasCleanupRef.current?.();
+      canvasCleanupRef.current = null;
+    };
+  }, []);
+
+  const resolvedTier = useMemo(() => {
+    const base = resolveQualityTier(qualityMode, softGl, viewportWidth);
+    if (qualityMode !== 'auto' || autoDowngradeCount === 0) return base;
+    if (autoDowngradeCount === 1) return base === 'high' ? 'medium' : 'low';
+    return 'low';
+  }, [qualityMode, softGl, viewportWidth, autoDowngradeCount]);
+
+  // Lock activeQuality while a focus/break session is actively running so layout & textures never rebuild mid-session.
+  const [lockedQuality, setLockedQuality] = useState<QualityTier>(resolvedTier);
 
   useEffect(() => {
+    if (!isRunning) {
+      if (pendingDowngradeRef.current > autoDowngradeCount) {
+        setAutoDowngradeCount(pendingDowngradeRef.current);
+      }
+      setLockedQuality(resolvedTier);
+    }
+  }, [isRunning, resolvedTier, autoDowngradeCount]);
+
+  useEffect(() => {
+    pendingDowngradeRef.current = 0;
     setAutoDowngradeCount(0);
   }, [qualityMode]);
 
-  const baseQuality = useMemo(
-    () => resolveQualityTier(qualityMode, softGl, viewportWidth),
-    [qualityMode, softGl, viewportWidth],
+  const activeQuality = isRunning ? lockedQuality : resolvedTier;
+
+  const handleDeferredDowngrade = useCallback(() => {
+    pendingDowngradeRef.current = Math.min(2, pendingDowngradeRef.current + 1);
+    if (!useBloomStore.getState().status || useBloomStore.getState().status !== 'running') {
+      setAutoDowngradeCount(pendingDowngradeRef.current);
+    }
+  }, []);
+
+  const glConfig = useMemo(
+    () => ({
+      antialias: activeQuality !== 'low' && !softGl,
+      powerPreference: 'high-performance' as const,
+      toneMapping: THREE.ACESFilmicToneMapping,
+      toneMappingExposure: LIGHTING_CONFIG.exposure,
+      outputColorSpace: THREE.SRGBColorSpace,
+      preserveDrawingBuffer: softGl,
+    }),
+    // Intentionally locked to initial mount so R3F never recreates the WebGLRenderer mid-session.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [softGl],
   );
 
-  const quality = useMemo(() => {
-    if (qualityMode !== 'auto' || autoDowngradeCount === 0) return baseQuality;
-    if (autoDowngradeCount === 1) return baseQuality === 'high' ? 'medium' : 'low';
-    return 'low';
-  }, [baseQuality, qualityMode, autoDowngradeCount]);
+  const cameraConfig = useMemo(
+    () => ({ position: [0.35, 3.65, 13.8] as [number, number, number], fov: 38, near: 0.1, far: 120 }),
+    [],
+  );
 
-  const fallback = <SvgGardenFallback progress={progress} />;
+  const dpr: number | [number, number] =
+    activeQuality === 'low' ? 1 : activeQuality === 'medium' ? [1, 1.35] : [1, 1.75];
 
-  if (!webglSupported || contextLost) {
+  const handleCreated = useCallback(
+    ({ gl }: { gl: THREE.WebGLRenderer }) => {
+      canvasCleanupRef.current?.();
+      const canvas = gl.domElement;
+      const handleLost = (e: Event) => {
+        e.preventDefault();
+        setContextLost(true);
+      };
+      const handleRestored = () => {
+        setContextLost(false);
+      };
+      canvas.addEventListener('webglcontextlost', handleLost, false);
+      canvas.addEventListener('webglcontextrestored', handleRestored, false);
+      canvasCleanupRef.current = () => {
+        canvas.removeEventListener('webglcontextlost', handleLost, false);
+        canvas.removeEventListener('webglcontextrestored', handleRestored, false);
+      };
+    },
+    [],
+  );
+
+  if (!webglSupported) {
     return (
       <div className="absolute inset-0" data-testid="garden-fallback">
-        {fallback}
+        <LiveSvgFallback />
       </div>
     );
   }
 
-  const dpr: number | [number, number] = quality === 'low' ? 1 : quality === 'medium' ? [1, 1.35] : [1, 1.75];
-
   return (
-    <div className="absolute inset-0" data-testid="garden-canvas-container" data-quality={quality}>
-      <SceneErrorBoundary fallback={fallback}>
+    <div
+      className="absolute inset-0"
+      data-testid="garden-canvas-container"
+      data-quality={activeQuality}
+      data-context-lost={contextLost ? 'true' : 'false'}
+    >
+      {/* Keep Canvas permanently mounted so webglcontextrestored can recover cleanly */}
+      <SceneErrorBoundary fallback={<LiveSvgFallback />}>
         <Canvas
           role="img"
           aria-label="Living 3D Japanese sanctuary valley that awakens as you focus"
           frameloop={softGl ? 'demand' : 'always'}
-          shadows={quality !== 'low' && !softGl}
+          shadows={activeQuality !== 'low' && !softGl}
           dpr={dpr}
-          camera={{ position: [0.35, 3.65, 13.8], fov: 38, near: 0.1, far: 120 }}
-          gl={{
-            antialias: quality !== 'low' && !softGl,
-            powerPreference: 'high-performance',
-            toneMapping: THREE.ACESFilmicToneMapping,
-            toneMappingExposure: LIGHTING_CONFIG.exposure,
-            outputColorSpace: THREE.SRGBColorSpace,
-            preserveDrawingBuffer: softGl,
-          }}
-          onCreated={({ gl }) => {
-            const canvas = gl.domElement;
-            const handleLost = (e: Event) => {
-              e.preventDefault();
-              setContextLost(true);
-            };
-            const handleRestored = () => {
-              setContextLost(false);
-            };
-            canvas.addEventListener('webglcontextlost', handleLost, false);
-            canvas.addEventListener('webglcontextrestored', handleRestored, false);
-          }}
+          camera={cameraConfig}
+          gl={glConfig}
+          onCreated={handleCreated}
         >
           <GardenScene
-            progress={progress}
             gardenSeed={gardenSeed}
+            completedCount={completedCount}
             completedSteps={completedSteps}
+            finaleActive={finaleActive}
             reducedMotion={reducedMotion}
             isSoftGl={softGl}
-            quality={quality}
-            onAutoDowngrade={() => setAutoDowngradeCount((c) => Math.min(2, c + 1))}
+            quality={activeQuality}
+            isRunning={isRunning}
+            onAutoDowngrade={handleDeferredDowngrade}
           />
         </Canvas>
       </SceneErrorBoundary>
+
+      {contextLost && (
+        <div
+          className="pointer-events-none absolute inset-0 z-10"
+          data-testid="garden-fallback-overlay"
+          aria-label="Recovering 3D garden view"
+        >
+          <LiveSvgFallback />
+        </div>
+      )}
     </div>
   );
 }

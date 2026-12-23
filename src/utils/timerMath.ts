@@ -28,6 +28,7 @@ export interface PersistedSession {
   reducedMotion: boolean;
   qualityMode: QualityMode;
   focusPath: FocusPathData;
+  savedAtMs?: number;
 }
 
 export const PRESET_DURATIONS_MIN = [15, 25, 45, 60] as const;
@@ -36,6 +37,8 @@ export const DEFAULT_BREAK_MINUTES = 5;
 export const MIN_CUSTOM_MINUTES = 1;
 export const MAX_CUSTOM_MINUTES = 180;
 export const MAX_FOCUS_STEPS = 3;
+export const RUNNING_RESUME_MAX_GAP_MS = 10 * 60 * 1000;
+export const SAVE_INTERVAL_MS = 5000;
 
 export function createEmptyFocusPath(): FocusPathData {
   return { task: '', steps: [] };
@@ -145,10 +148,13 @@ export function validateCustomMinutes(
 /**
  * Safely parses persisted session data from localStorage (supports V1–V4).
  * Legacy theme/preset fields are gracefully ignored so existing sessions migrate cleanly.
- * Running sessions restore as 'paused' at their last recorded elapsedMs so
- * refreshing never creates phantom elapsed time.
+ * Running sessions saved with a wall-clock `savedAtMs` keep running across reloads if the
+ * gap is under 10 minutes (completing if time expired); otherwise they restore as paused.
  */
-export function deserializeSession(raw: string | null): PersistedSession | null {
+export function deserializeSession(
+  raw: string | null,
+  nowMs: number = Date.now(),
+): PersistedSession | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as Partial<PersistedSession>;
@@ -186,11 +192,37 @@ export function deserializeSession(raw: string | null): PersistedSession | null 
         ? Math.max(0, Math.min(durationMs, parsed.elapsedMs))
         : 0;
 
+    let completedCount =
+      typeof parsed.completedCount === 'number' &&
+      Number.isFinite(parsed.completedCount) &&
+      parsed.completedCount >= 0
+        ? Math.floor(parsed.completedCount)
+        : 0;
+
+    const savedAtMs =
+      typeof parsed.savedAtMs === 'number' && Number.isFinite(parsed.savedAtMs)
+        ? parsed.savedAtMs
+        : undefined;
+
     let restoredStatus: TimerStatus = rawStatus;
     let restoredElapsed = rawElapsed;
 
     if (rawStatus === 'running') {
-      restoredStatus = rawElapsed >= durationMs ? 'completed' : 'paused';
+      const gapMs = savedAtMs !== undefined ? nowMs - savedAtMs : Infinity;
+      if (gapMs >= 0 && gapMs < RUNNING_RESUME_MAX_GAP_MS) {
+        const advanced = Math.min(durationMs, rawElapsed + gapMs);
+        restoredElapsed = advanced;
+        if (advanced >= durationMs) {
+          restoredStatus = 'completed';
+          if (mode === 'focus') {
+            completedCount += 1;
+          }
+        } else {
+          restoredStatus = 'running';
+        }
+      } else {
+        restoredStatus = rawElapsed >= durationMs ? 'completed' : 'paused';
+      }
     } else if (rawStatus === 'completed') {
       restoredElapsed = durationMs;
     } else if (rawStatus === 'idle') {
@@ -201,13 +233,6 @@ export function deserializeSession(raw: string | null): PersistedSession | null 
       typeof parsed.gardenSeed === 'number' && Number.isFinite(parsed.gardenSeed) && parsed.gardenSeed > 0
         ? Math.floor(parsed.gardenSeed)
         : 108;
-
-    const completedCount =
-      typeof parsed.completedCount === 'number' &&
-      Number.isFinite(parsed.completedCount) &&
-      parsed.completedCount >= 0
-        ? Math.floor(parsed.completedCount)
-        : 0;
 
     const muted = typeof parsed.muted === 'boolean' ? parsed.muted : true;
     const reducedMotion = typeof parsed.reducedMotion === 'boolean' ? parsed.reducedMotion : false;
@@ -229,6 +254,7 @@ export function deserializeSession(raw: string | null): PersistedSession | null 
       reducedMotion,
       qualityMode,
       focusPath,
+      savedAtMs: restoredStatus === 'running' ? nowMs : savedAtMs,
     };
   } catch {
     return null;

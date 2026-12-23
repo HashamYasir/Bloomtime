@@ -7,6 +7,7 @@ import { createLilyPadGeometry, createPetalGeometry } from './geometries';
 import { MODEL_TARGET_HEIGHTS } from './modelPaths';
 import { ModelErrorBoundary, PondGLB } from './ModelRegistry';
 import { LIGHTING_CONFIG } from './lightingConfig';
+import { computeMood } from './mood';
 import {
   GardenLayoutV2,
   POND_CENTER,
@@ -182,17 +183,15 @@ export function WaterAndStreams({
   const hasStep3Reward = completedSteps >= 3;
 
   useFrame(({ clock }) => {
-    const t = clock.getElapsedTime() * (reducedMotion ? 0.32 : 1);
+    const m = computeMood(growthRef.current);
+    const t = clock.getElapsedTime() * (reducedMotion ? 0.32 : 1) * m.rippleSpeed;
     const g = computeGardenGrowth(growthRef.current);
 
     pondUniforms.uTime.value = t;
-    // Always calmly visible on landing; deepens in clarity as focus awakens
-    pondUniforms.uOpacity.value = 0.74 + g.pondFill * 0.18;
-    pondUniforms.uSunStrength.value = THREE.MathUtils.lerp(
-      LIGHTING_CONFIG.pond.sunGlintStrengthMorning,
-      LIGHTING_CONFIG.pond.sunGlintStrengthBloom,
-      g.sunWarmth,
-    );
+    pondUniforms.uShallow.value.set(m.waterShallow);
+    pondUniforms.uDeep.value.set(m.waterDeep);
+    pondUniforms.uOpacity.value = 0.72 + g.pondFill * 0.22;
+    pondUniforms.uSunStrength.value = m.sunGlintStrength;
 
     if (lotusGroupRef.current) {
       const vis = 0.38 + g.pondFill * 0.62;

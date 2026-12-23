@@ -1,5 +1,33 @@
 import { QualityTier } from '../utils/detectSoftwareGl';
 import { FlowerPaletteEntry, JAPANESE_THEME } from '../utils/japaneseTheme';
+import {
+  BAMBOO_CLUMP_SPECS,
+  BRIDGE_ANCHOR,
+  HERO_TREE_ANCHORS,
+  LANTERN_SPOTS,
+  PAGODA_ANCHOR,
+  POND_CENTER,
+  POND_RX,
+  POND_RZ,
+  STEPPING_STONES,
+  TORII_ANCHOR,
+  VILLAGE_HOUSES,
+  WISTERIA_ANCHOR,
+  isPointInsidePond,
+} from './layout.ts';
+
+export {
+  BRIDGE_ANCHOR,
+  LANTERN_SPOTS,
+  PAGODA_ANCHOR,
+  POND_CENTER,
+  POND_RX,
+  POND_RZ,
+  STEPPING_STONES,
+  TORII_ANCHOR,
+  VILLAGE_HOUSES,
+  WISTERIA_ANCHOR,
+};
 
 /** Deterministic Mulberry32 PRNG */
 export function createSeededRng(seed: number): () => number {
@@ -21,63 +49,15 @@ export interface PlantingBed {
   rot: number;
 }
 
-/**
- * Approved Stage 1 Spatial Blueprint — Standalone Pond & Bridge (NO waterfall, NO streams)
- * Shifted deeper & right of center so Pond, Bridge, and Path remain clear of the Idle UI panel.
- */
-export const POND_CENTER: [number, number] = [2.4, -2.5];
-export const POND_RX = 1.9;
-export const POND_RZ = 1.3;
-
 /** Deprecated stream/waterfall anchors retained empty so legacy imports stay safe */
-export const WATERFALL_POS: [number, number] = [2.4, -2.5];
+export const WATERFALL_POS: [number, number] = [POND_CENTER[0], POND_CENTER[1]];
 export const MAIN_STREAM_POINTS: [number, number][] = [];
 export const TRIBUTARY_STREAM_POINTS: [number, number][] = [];
 
-/** Arched wooden bridge resting naturally at the western shore of the pond */
-export const BRIDGE_ANCHOR = { x: 0.7, z: -3.2, rotY: 0.48 };
-
-/** Primary focal point (Pagoda) and supporting sanctuary architecture */
-export const PAGODA_ANCHOR = { x: -4.6, z: -10.2, scale: 1.0, rotY: 0.16 };
-export const TORII_ANCHOR = { x: -2.6, z: -5.4, rotY: 0.1 };
-export const WISTERIA_ANCHOR = { x: -4.2, z: -0.4, rotY: 0.28 };
-
-/** Only 2 supporting village buildings (House_2.glb omitted completely) */
-export const VILLAGE_HOUSES = [
-  { id: 'tea-shop', x: 0.0, z: -6.2, w: 2.05, d: 1.42, h: 1.15, rotY: 0.04, floors: 1, isShop: true, roofColor: '#98A4AE' },
-  { id: 'east-cottage', x: 5.8, z: -8.2, w: 1.95, d: 1.35, h: 1.1, rotY: -0.28, floors: 1, isShop: false, roofColor: '#9AA6AE' },
-] as const;
-
-/**
- * Stepping-stone pathway curving visibly left of the Idle Timer Card
- * (x in [-3.0, -1.6]) up to the Torii gate, plus 1 spur stone leading to the bridge.
- */
-export const STEPPING_STONES: { x: number; z: number; rx: number; rz: number; rotY: number }[] = [
-  { x: -3.0, z: 2.2, rx: 0.4, rz: 0.3, rotY: 0.18 },
-  { x: -2.8, z: 1.2, rx: 0.38, rz: 0.28, rotY: -0.16 },
-  { x: -2.55, z: 0.2, rx: 0.36, rz: 0.27, rotY: 0.24 },
-  { x: -2.4, z: -0.8, rx: 0.37, rz: 0.27, rotY: -0.12 },
-  { x: -2.0, z: -1.8, rx: 0.36, rz: 0.26, rotY: 0.2 },
-  { x: -1.65, z: -2.75, rx: 0.36, rz: 0.27, rotY: -0.22 },
-  { x: -1.6, z: -3.55, rx: 0.37, rz: 0.28, rotY: 0.18 },
-  { x: -2.1, z: -4.5, rx: 0.38, rz: 0.29, rotY: -0.14 },
-  { x: -2.6, z: -5.4, rx: 0.42, rz: 0.31, rotY: 0.08 },
-  // Short gentle spur stepping onto the arched bridge
-  { x: -0.45, z: -3.08, rx: 0.35, rz: 0.26, rotY: 0.34 },
-];
-
-/** Exact 4 approved stone lantern positions (first 3 lit by Focus Path Step 2) */
-export const LANTERN_SPOTS: { x: number; z: number; scale: number; isReward: boolean }[] = [
-  { x: -2.9, z: 0.9, scale: 0.88, isReward: true },
-  { x: -1.35, z: -2.15, scale: 0.92, isReward: true },
-  { x: 4.6, z: -1.2, scale: 0.9, isReward: true },
-  { x: -3.7, z: -5.1, scale: 0.86, isReward: false },
-];
-
-/** Two deliberate, asymmetric foreground flower beds keeping center lawn wide open */
+/** Two deliberate, asymmetric foreground flower beds keeping center lawn & path open */
 export const PLANTING_BEDS: PlantingBed[] = [
-  { x: -3.5, z: 1.0, rx: 1.35, rz: 0.85, rot: 0.2 },
-  { x: 4.3, z: 0.6, rx: 1.25, rz: 0.85, rot: -0.18 },
+  { x: -3.2, z: 1.5, rx: 1.35, rz: 0.85, rot: 0.2 },
+  { x: 4.9, z: 0.8, rx: 1.25, rz: 0.85, rot: -0.18 },
 ];
 
 export function streamDistance(_x: number, _z: number): number {
@@ -111,12 +91,13 @@ export function groundHeightAt(x: number, z: number): number {
   let h = gentleRoll * (1 - centerCalm * 0.45);
 
   // Intentional tsukiyama raised ground beneath approved architectural & tree landmarks
-  h += smoothBump(x, z, PAGODA_ANCHOR.x, PAGODA_ANCHOR.z, 5.2, 4.6, 0.68);
-  h += smoothBump(x, z, 5.8, -8.2, 4.4, 4.0, 0.44);
-  h += smoothBump(x, z, 5.6, -2.4, 2.5, 2.3, 0.2);
-  h += smoothBump(x, z, 7.8, -5.4, 3.4, 3.2, 0.34);
-  h += smoothBump(x, z, -5.8, -4.4, 3.2, 3.0, 0.28);
-  h += smoothBump(x, z, -4.2, -0.4, 2.1, 2.0, 0.12);
+  h += smoothBump(x, z, PAGODA_ANCHOR.x, PAGODA_ANCHOR.z, 5.4, 4.8, 0.72);
+  h += smoothBump(x, z, VILLAGE_HOUSES[0].x, VILLAGE_HOUSES[0].z, 3.8, 3.4, 0.34);
+  h += smoothBump(x, z, VILLAGE_HOUSES[1].x, VILLAGE_HOUSES[1].z, 4.4, 4.0, 0.46);
+  h += smoothBump(x, z, HERO_TREE_ANCHORS[0].x, HERO_TREE_ANCHORS[0].z, 2.6, 2.4, 0.22);
+  h += smoothBump(x, z, HERO_TREE_ANCHORS[1].x, HERO_TREE_ANCHORS[1].z, 3.2, 3.0, 0.28);
+  h += smoothBump(x, z, HERO_TREE_ANCHORS[2].x, HERO_TREE_ANCHORS[2].z, 3.4, 3.2, 0.34);
+  h += smoothBump(x, z, WISTERIA_ANCHOR.x, WISTERIA_ANCHOR.z, 2.2, 2.0, 0.12);
 
   // Undulating background hillside with gentle valley saddle behind center/pond
   // so distant mountain silhouettes breathe cleanly across the horizon.
@@ -170,9 +151,7 @@ function THREE_CLAMP(v: number, min: number, max: number): number {
 }
 
 export function isInsidePond(x: number, z: number, pad = 0.15): boolean {
-  const pdx = (x - POND_CENTER[0]) / (POND_RX + pad);
-  const pdz = (z - POND_CENTER[1]) / (POND_RZ + pad);
-  return Math.hypot(pdx, pdz) < 1;
+  return isPointInsidePond(x, z, pad);
 }
 
 export function isInsideWater(x: number, z: number, pad = 0.18): boolean {
@@ -520,28 +499,24 @@ export function buildGardenLayoutV2(
     });
   }
 
-  // 7. Approved Hero Trees: EXACTLY 2 Sakura, 1 Maple, plus 2 framing outer Black Pines
-  const trees: TreePlacement[] = [
-    // 2 Sakura_Tree.glb
-    { x: 5.6, y: groundHeightAt(5.6, -2.4), z: -2.4, scale: 1.0, rotY: -1.85, species: 'sakura', colors: theme.sakuraColors },
-    { x: -5.8, y: groundHeightAt(-5.8, -4.4), z: -4.4, scale: 0.94, rotY: 0.45, species: 'sakura', colors: theme.sakuraColors },
-    // 1 Maple_Tree.glb (right backdrop framing House_1 & pond)
-    { x: 7.8, y: groundHeightAt(7.8, -5.4), z: -5.4, scale: 0.94, rotY: -0.65, species: 'maple', colors: theme.mapleColors },
-    // 2 subtle outer background Japanese Black Pines (niwaki matsu) framing the horizon corners
-    { x: -8.4, y: groundHeightAt(-8.4, -7.5), z: -7.5, scale: 0.96, rotY: 0.85, species: 'pine', colors: theme.pineColors },
-    { x: 8.5, y: groundHeightAt(8.5, -10.8), z: -10.8, scale: 1.02, rotY: -1.4, species: 'pine', colors: theme.pineColors },
-  ];
+  // 7. Approved Hero Trees synced from layout.ts (2 Sakura, 1 Maple, 2 framing Black Pines)
+  const trees: TreePlacement[] = HERO_TREE_ANCHORS.map((t) => ({
+    x: t.x,
+    y: groundHeightAt(t.x, t.z),
+    z: t.z,
+    scale: t.scale,
+    rotY: t.rotY,
+    species: t.species,
+    colors:
+      t.species === 'sakura'
+        ? theme.sakuraColors
+        : t.species === 'maple'
+          ? theme.mapleColors
+          : theme.pineColors,
+  }));
 
-  // 8. Approved Bamboo: EXACTLY 6 small outer-edge clumps (2.8–3.5m height)
-  const bambooSpecs: [number, number, number, number][] = [
-    [-9.4, -9.2, 3.25, 0.4],
-    [-8.6, -7.8, 2.95, 1.5],
-    [-8.6, -2.8, 3.1, 2.6],
-    [-9.1, -1.2, 2.8, 0.9],
-    [8.8, -2.0, 3.2, 1.8],
-    [9.3, -3.8, 3.45, 3.1],
-  ];
-  const bamboo: BambooCulm[] = bambooSpecs.map(([bx, bz, h, ph], idx) => ({
+  // 8. Approved Bamboo: EXACTLY 6 small outer-edge clumps synced from layout.ts
+  const bamboo: BambooCulm[] = BAMBOO_CLUMP_SPECS.map(([bx, bz, h, ph], idx) => ({
     x: bx,
     y: groundHeightAt(bx, bz),
     z: bz,

@@ -15,6 +15,7 @@ import {
   groundHeightAt,
   isInsidePond,
 } from './terrain';
+import { HERO_TREE_ANCHORS, LANTERN_SPOTS } from './layout';
 
 interface ProceduralDetailsProps {
   textures: GardenTextureSet;
@@ -289,18 +290,18 @@ export function ProceduralDetails({
         });
       }
     };
-    addMossCluster(5.6, -2.4, 5, 0.72, 0.56); // East Sakura roots
-    addMossCluster(-5.8, -4.4, 5, 0.78, 0.58); // West Sakura roots
-    addMossCluster(7.8, -5.4, 5, 0.85, 0.62); // Maple roots
-    addMossCluster(TORII_ANCHOR.x - 0.92, TORII_ANCHOR.z, 2, 0.36, 0.34); // Torii left post
-    addMossCluster(TORII_ANCHOR.x + 0.92, TORII_ANCHOR.z, 2, 0.36, 0.34); // Torii right post
+    addMossCluster(HERO_TREE_ANCHORS[0].x, HERO_TREE_ANCHORS[0].z, 5, 0.72, 0.56); // East Sakura roots
+    addMossCluster(HERO_TREE_ANCHORS[1].x, HERO_TREE_ANCHORS[1].z, 5, 0.78, 0.58); // West Sakura roots
+    addMossCluster(HERO_TREE_ANCHORS[2].x, HERO_TREE_ANCHORS[2].z, 5, 0.85, 0.62); // Maple roots
+    addMossCluster(TORII_ANCHOR.x - 0.82, TORII_ANCHOR.z, 2, 0.36, 0.34); // Torii left post
+    addMossCluster(TORII_ANCHOR.x + 0.82, TORII_ANCHOR.z, 2, 0.36, 0.34); // Torii right post
     addMossCluster(WISTERIA_ANCHOR.x - 0.85, WISTERIA_ANCHOR.z, 2, 0.42, 0.38);
     addMossCluster(WISTERIA_ANCHOR.x + 0.85, WISTERIA_ANCHOR.z, 2, 0.42, 0.38);
-    addMossCluster(-3.5, 1.0, 4, 0.95, 0.46); // West bed moss edge
-    addMossCluster(4.3, 0.6, 4, 0.9, 0.46); // East bed moss edge
-    addMossCluster(4.6, -1.2, 2, 0.34, 0.3); // East lantern base
-    addMossCluster(-2.9, 0.9, 2, 0.34, 0.3); // West foreground lantern base
-    addMossCluster(-1.35, -2.15, 2, 0.34, 0.3); // Bridge lantern base
+    addMossCluster(-3.2, 1.5, 4, 0.95, 0.46); // West bed moss edge
+    addMossCluster(4.9, 0.8, 4, 0.9, 0.46); // East bed moss edge
+    LANTERN_SPOTS.forEach((ls) => {
+      addMossCluster(ls.x, ls.z, 2, 0.34, 0.3);
+    });
 
     // 3. Pond shoreline swaying water reeds (open southern reflection rim preserved!)
     const reedAngles = [-2.68, -2.42, -2.14, -1.62, -1.32, -1.04, -0.78, -0.52, -0.22, 0.08, 0.32];

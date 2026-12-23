@@ -488,6 +488,10 @@ export function ControlDock({
   }, [customOpen, durationMinutes]);
 
   const remainingMs = computeRemainingMs(elapsedMs, durationMs);
+  const progressRatio = durationMs > 0 ? Math.min(1, Math.max(0, elapsedMs / durationMs)) : 0;
+  const ringRadius = 19;
+  const ringCirc = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCirc * (1 - progressRatio);
   const countdown = formatCountdown(remainingMs);
   const isPreset = (PRESET_DURATIONS_MIN as readonly number[]).includes(durationMinutes);
   const stageText = mode === 'break' ? 'Rest in the sanctuary' : getStageName(gardenProgress);
@@ -506,170 +510,120 @@ export function ControlDock({
   // IDLE LANDING STATE
   if (status === 'idle') {
     return (
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center px-3 pb-[max(1.85rem,calc(env(safe-area-inset-bottom)+1.5rem))] sm:px-5 sm:pb-[max(2.15rem,calc(env(safe-area-inset-bottom)+1.65rem))] [@media(max-height:520px)]:pb-[max(1.45rem,calc(env(safe-area-inset-bottom)+1.2rem))]">
-        <div className="pointer-events-auto botanical-surface w-full max-w-[448px] max-h-[calc(100dvh-5.8rem)] overflow-y-auto overflow-x-hidden rounded-[24px] p-3.5 sm:p-5 [@media(max-height:520px)]:max-w-[740px] [@media(max-height:520px)]:rounded-[20px] [@media(max-height:520px)]:px-4 [@media(max-height:520px)]:py-2.5">
-          {/* Standard desktop, tablet & portrait layout */}
-          <div className="[@media(max-height:520px)]:hidden">
-            <div className="flex flex-col items-center text-center">
-              <p className="text-[11.5px] font-medium text-[#5A6B5C] sm:text-[12px]">
-                Choose a focus duration to awaken the sanctuary.
-              </p>
-              <div
-                className="font-display tabular-nums mt-0.5 text-[clamp(2.1rem,5.5vw,3.15rem)] font-normal leading-none tracking-[-0.03em] text-[#2C3A2E]"
-                aria-live="off"
-                data-testid="timer-display"
-              >
-                {countdown}
-              </div>
-            </div>
-
-            {/* Duration selector segmented row — adapts cleanly on 320px phones */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center px-3 pb-[max(1.85rem,calc(env(safe-area-inset-bottom)+1.5rem))] lg:items-start lg:px-6 lg:pb-[max(2.1rem,calc(env(safe-area-inset-bottom)+1.5rem))] [@media(max-height:520px)]:inset-y-0 [@media(max-height:520px)]:left-auto [@media(max-height:520px)]:right-0 [@media(max-height:520px)]:w-[268px] [@media(max-height:520px)]:justify-center [@media(max-height:520px)]:px-3 [@media(max-height:520px)]:py-2">
+        <div className="pointer-events-auto botanical-surface w-full max-w-[400px] max-h-[35dvh] overflow-y-auto overflow-x-hidden rounded-[22px] p-3.5 sm:max-h-[42dvh] sm:p-4 lg:max-h-[calc(100dvh-6rem)] lg:rounded-[24px] lg:p-5 [@media(max-height:520px)]:max-h-[calc(100dvh-2.2rem)] [@media(max-height:520px)]:max-w-none [@media(max-height:520px)]:rounded-[20px] [@media(max-height:520px)]:p-3">
+          <div className="flex flex-col items-center text-center">
+            <p className="text-[11px] font-medium text-[#5A6B5C] sm:text-[11.5px] [@media(max-height:520px)]:hidden">
+              Choose a focus duration to awaken the sanctuary.
+            </p>
             <div
-              className="mt-3 flex flex-nowrap items-center justify-between gap-0.5 rounded-xl bg-[#EFECE2] p-1 sm:gap-1"
-              role="group"
-              aria-label="Focus duration"
+              className="font-display tabular-nums mt-0.5 text-[clamp(1.95rem,5vw,2.85rem)] font-normal leading-none tracking-[-0.03em] text-[#2C3A2E] [@media(max-height:520px)]:text-[2rem]"
+              aria-live="off"
+              data-testid="timer-display"
             >
-              {PRESET_DURATIONS_MIN.map((min) => {
-                const active = !customOpen && durationMinutes === min;
-                return (
-                  <button
-                    key={min}
-                    type="button"
-                    onClick={() => onSelectDuration(min)}
-                    aria-pressed={active}
-                    aria-label={`${min} min`}
-                    className={`min-h-[38px] flex-1 rounded-lg px-0.5 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 sm:px-2.5 sm:text-[12.5px] ${
-                      active
-                        ? 'bg-[#FAF9F3] text-[#2C3A2E] shadow-xs'
-                        : 'text-[#546556] hover:text-[#2C3A2E]'
-                    }`}
-                  >
-                    <span className="sm:hidden">{min}m</span>
-                    <span className="hidden sm:inline">{min} min</span>
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                onClick={() => onSetCustomOpen(!customOpen)}
-                aria-expanded={customOpen}
-                aria-pressed={customOpen || !isPreset}
-                className={`min-h-[38px] flex-1 rounded-lg px-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 sm:px-2.5 sm:text-[12.5px] ${
-                  customOpen || !isPreset
-                    ? 'bg-[#FAF9F3] text-[#2C3A2E] shadow-xs'
-                    : 'text-[#546556] hover:text-[#2C3A2E]'
-                }`}
-              >
-                {!isPreset && !customOpen ? `${durationMinutes}m` : 'Custom'}
-              </button>
+              {countdown}
             </div>
+          </div>
 
-            {customOpen && (
-              <form onSubmit={handleCustomSubmit} className="mt-2.5 flex flex-col gap-1.5" noValidate>
-                <div className="flex items-center gap-2">
-                  <label htmlFor="custom-minutes" className="sr-only">
-                    Custom focus minutes (1 to 180)
-                  </label>
-                  <input
-                    id="custom-minutes"
-                    ref={inputRef}
-                    type="number"
-                    min={1}
-                    max={180}
-                    step={1}
-                    inputMode="numeric"
-                    value={customInput}
-                    onChange={(e) => {
-                      setCustomInput(e.target.value);
-                      if (customError) setCustomError(null);
-                    }}
-                    placeholder="Minutes (1–180)"
-                    className="h-10 min-w-0 flex-1 rounded-xl border border-[#D4D0C2] bg-[#FAF9F3] px-3 text-sm text-[#2C3A2E] tabular-nums placeholder:text-[#7E8C80] focus:border-[#5E8160] focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    className="h-10 rounded-xl bg-[#DCEBDD] px-4 text-sm font-medium text-[#2C3A2E] transition-colors hover:bg-[#CDE0CE] whitespace-nowrap shrink-0"
-                  >
-                    Set
-                  </button>
-                </div>
-                {customError && (
-                  <p role="alert" className="pl-1 text-xs text-[#8C4A3E]">
-                    {customError}
-                  </p>
-                )}
-              </form>
-            )}
-
-            <FocusPathGarden
-              focusPath={focusPath}
-              expanded={focusPathExpanded}
-              onToggleExpanded={() => onSetFocusPathExpanded(!focusPathExpanded)}
-              onSetTask={onSetFocusTask}
-              onAddStep={onAddFocusStep}
-              onToggleStep={onToggleFocusStep}
-              onRemoveStep={onRemoveFocusStep}
-              onClear={onClearFocusPath}
-            />
-
+          {/* Duration selector segmented row — keeps Custom available on every viewport */}
+          <div
+            className="mt-2.5 flex flex-nowrap items-center justify-between gap-0.5 rounded-xl bg-[#EFECE2] p-1 sm:gap-1"
+            role="group"
+            aria-label="Focus duration"
+          >
+            {PRESET_DURATIONS_MIN.map((min) => {
+              const active = !customOpen && durationMinutes === min;
+              return (
+                <button
+                  key={min}
+                  type="button"
+                  onClick={() => onSelectDuration(min)}
+                  aria-pressed={active}
+                  aria-label={`${min} min`}
+                  className={`min-h-[34px] flex-1 rounded-lg px-0.5 text-[10.5px] font-medium transition-colors whitespace-nowrap shrink-0 sm:min-h-[36px] sm:px-2 sm:text-[12px] [@media(max-height:520px)]:min-h-[30px] [@media(max-height:520px)]:text-[10.5px] ${
+                    active
+                      ? 'bg-[#FAF9F3] text-[#2C3A2E] shadow-xs'
+                      : 'text-[#546556] hover:text-[#2C3A2E]'
+                  }`}
+                >
+                  <span className="lg:hidden">{min}m</span>
+                  <span className="hidden lg:inline">{min} min</span>
+                </button>
+              );
+            })}
             <button
               type="button"
-              onClick={onStart}
-              className="mt-3 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-[#4F7051] px-6 text-[14.5px] font-medium text-[#FAF9F3] transition-colors hover:bg-[#425F44] active:bg-[#3A533C]"
+              onClick={() => onSetCustomOpen(!customOpen)}
+              aria-expanded={customOpen}
+              aria-pressed={customOpen || !isPreset}
+              data-testid="custom-duration-btn"
+              className={`min-h-[34px] flex-1 rounded-lg px-1 text-[10.5px] font-medium transition-colors whitespace-nowrap shrink-0 sm:min-h-[36px] sm:px-2 sm:text-[12px] [@media(max-height:520px)]:min-h-[30px] [@media(max-height:520px)]:text-[10.5px] ${
+                customOpen || !isPreset
+                  ? 'bg-[#FAF9F3] text-[#2C3A2E] shadow-xs'
+                  : 'text-[#546556] hover:text-[#2C3A2E]'
+              }`}
             >
-              <Play className="h-4 w-4 fill-current" aria-hidden="true" />
-              <span>Start Focus</span>
+              {!isPreset && !customOpen ? `${durationMinutes}m` : 'Custom'}
             </button>
           </div>
 
-          {/* Slim horizontal layout for short mobile landscape viewports */}
-          <div className="hidden [@media(max-height:520px)]:flex [@media(max-height:520px)]:flex-col">
-            <div className="flex items-center gap-2">
-              <div className="font-display tabular-nums text-[1.6rem] font-normal leading-none tracking-[-0.03em] text-[#2C3A2E] shrink-0 sm:text-[1.7rem]">
-                {countdown}
+          {customOpen && (
+            <form onSubmit={handleCustomSubmit} className="mt-2 flex flex-col gap-1.5" noValidate>
+              <div className="flex items-center gap-2">
+                <label htmlFor="custom-minutes" className="sr-only">
+                  Custom focus minutes (1 to 180)
+                </label>
+                <input
+                  id="custom-minutes"
+                  ref={inputRef}
+                  type="number"
+                  min={1}
+                  max={180}
+                  step={1}
+                  inputMode="numeric"
+                  value={customInput}
+                  onChange={(e) => {
+                    setCustomInput(e.target.value);
+                    if (customError) setCustomError(null);
+                  }}
+                  placeholder="Minutes (1–180)"
+                  className="h-9 min-w-0 flex-1 rounded-xl border border-[#D4D0C2] bg-[#FAF9F3] px-3 text-sm text-[#2C3A2E] tabular-nums placeholder:text-[#7E8C80] focus:border-[#5E8160] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="h-9 rounded-xl bg-[#DCEBDD] px-3.5 text-sm font-medium text-[#2C3A2E] transition-colors hover:bg-[#CDE0CE] whitespace-nowrap shrink-0"
+                >
+                  Set
+                </button>
               </div>
+              {customError && (
+                <p role="alert" className="pl-1 text-xs text-[#8C4A3E]">
+                  {customError}
+                </p>
+              )}
+            </form>
+          )}
 
-              <div className="flex min-w-0 flex-1 flex-nowrap items-center justify-center gap-0.5 rounded-xl bg-[#EFECE2] p-1 sm:gap-1">
-                {PRESET_DURATIONS_MIN.map((min) => {
-                  const active = durationMinutes === min;
-                  return (
-                    <button
-                      key={min}
-                      type="button"
-                      onClick={() => onSelectDuration(min)}
-                      aria-pressed={active}
-                      className={`min-h-[34px] flex-1 rounded-lg px-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-                        active ? 'bg-[#FAF9F3] text-[#2C3A2E] shadow-xs' : 'text-[#546556]'
-                      }`}
-                    >
-                      {min}m
-                    </button>
-                  );
-                })}
-              </div>
+          <FocusPathGarden
+            compact
+            focusPath={focusPath}
+            expanded={focusPathExpanded}
+            onToggleExpanded={() => onSetFocusPathExpanded(!focusPathExpanded)}
+            onSetTask={onSetFocusTask}
+            onAddStep={onAddFocusStep}
+            onToggleStep={onToggleFocusStep}
+            onRemoveStep={onRemoveFocusStep}
+            onClear={onClearFocusPath}
+          />
 
-              <button
-                type="button"
-                onClick={onStart}
-                className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#4F7051] px-3.5 text-[12.5px] font-medium text-[#FAF9F3] transition-colors hover:bg-[#425F44] whitespace-nowrap shrink-0 sm:px-4"
-              >
-                <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                <span>Start Focus</span>
-              </button>
-            </div>
-
-            <FocusPathGarden
-              compact
-              focusPath={focusPath}
-              expanded={focusPathExpanded}
-              onToggleExpanded={() => onSetFocusPathExpanded(!focusPathExpanded)}
-              onSetTask={onSetFocusTask}
-              onAddStep={onAddFocusStep}
-              onToggleStep={onToggleFocusStep}
-              onRemoveStep={onRemoveFocusStep}
-              onClear={onClearFocusPath}
-            />
-          </div>
+          <button
+            type="button"
+            onClick={onStart}
+            className="mt-2.5 inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-2xl bg-[#4F7051] px-5 text-[14px] font-medium text-[#FAF9F3] transition-colors hover:bg-[#425F44] active:bg-[#3A533C] [@media(max-height:520px)]:min-h-[38px] [@media(max-height:520px)]:text-[13px]"
+          >
+            <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+            <span>Start Focus</span>
+          </button>
         </div>
       </div>
     );
@@ -679,60 +633,91 @@ export function ControlDock({
   if (status === 'completed') return null;
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center px-3 pb-[max(1.85rem,calc(env(safe-area-inset-bottom)+1.5rem))] sm:px-5 sm:pb-[max(2.1rem,calc(env(safe-area-inset-bottom)+1.6rem))] [@media(max-height:520px)]:pb-[max(1.4rem,calc(env(safe-area-inset-bottom)+1.15rem))]">
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center px-3 pb-[max(1.85rem,calc(env(safe-area-inset-bottom)+1.5rem))] lg:items-start lg:px-6 lg:pb-[max(2.1rem,calc(env(safe-area-inset-bottom)+1.5rem))] [@media(max-height:520px)]:inset-y-0 [@media(max-height:520px)]:left-auto [@media(max-height:520px)]:right-0 [@media(max-height:520px)]:w-[244px] [@media(max-height:520px)]:items-end [@media(max-height:520px)]:justify-center [@media(max-height:520px)]:px-3 [@media(max-height:520px)]:py-2">
       <button
         type="button"
         onClick={onToggleControlsHidden}
         aria-expanded={!controlsHidden}
-        className="pointer-events-auto botanical-surface-subtle mb-2 inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium text-[#4A5A4C] transition-colors hover:bg-[#FAF9F3] hover:text-[#2C3A2E]"
+        className="pointer-events-auto botanical-surface-subtle mb-1.5 inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[11px] font-medium text-[#4A5A4C] transition-colors hover:bg-[#FAF9F3] hover:text-[#2C3A2E]"
       >
         {controlsHidden ? (
           <>
-            <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Show Controls</span>
+            <ChevronUp className="h-3 w-3" aria-hidden="true" />
+            <span>Show</span>
           </>
         ) : (
           <>
-            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Hide Controls</span>
+            <ChevronDown className="h-3 w-3" aria-hidden="true" />
+            <span>Hide</span>
           </>
         )}
       </button>
 
       {!controlsHidden && (
-        <div className="pointer-events-auto botanical-surface relative w-full max-w-[448px] max-h-[calc(100dvh-6.2rem)] overflow-y-auto overflow-x-hidden rounded-[22px] px-4 py-3 sm:px-5 [@media(max-height:520px)]:max-w-[540px] [@media(max-height:520px)]:py-2.5">
-          <div className="flex items-center justify-between gap-2.5 sm:gap-4">
-            <div className="min-w-0">
-              <div
-                className="font-display tabular-nums text-[1.8rem] font-normal leading-none tracking-[-0.03em] text-[#2C3A2E] sm:text-[1.95rem] [@media(max-height:520px)]:text-[1.5rem]"
-                data-testid="timer-display"
-                aria-label={`${countdown} remaining`}
+        <div className="pointer-events-auto botanical-surface relative w-full max-w-[330px] max-h-[35dvh] overflow-y-auto overflow-x-hidden rounded-[20px] px-3.5 py-2.5 sm:px-4 lg:max-h-[calc(100dvh-6.2rem)] [@media(max-height:520px)]:max-h-[calc(100dvh-2.2rem)] [@media(max-height:520px)]:max-w-none [@media(max-height:520px)]:p-3">
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <svg
+                viewBox="0 0 46 46"
+                className="h-11 w-11 shrink-0 -rotate-90"
+                aria-hidden="true"
+                data-testid="timer-progress-ring"
               >
-                {countdown}
+                <circle
+                  cx="23"
+                  cy="23"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="#DEDAD0"
+                  strokeWidth="3.2"
+                />
+                <circle
+                  cx="23"
+                  cy="23"
+                  r={ringRadius}
+                  fill="none"
+                  stroke={mode === 'break' ? '#7E9BB0' : '#4F7051'}
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                  strokeDasharray={ringCirc}
+                  strokeDashoffset={ringOffset}
+                  className="transition-[stroke-dashoffset] duration-700 ease-linear"
+                />
+              </svg>
+              <div className="min-w-0">
+                <div
+                  className="font-display tabular-nums text-[1.6rem] font-normal leading-none tracking-[-0.03em] text-[#2C3A2E] [@media(max-height:520px)]:text-[1.45rem]"
+                  data-testid="timer-display"
+                  aria-label={`${countdown} remaining`}
+                >
+                  {countdown}
+                </div>
+                <p className="mt-0.5 truncate text-[10.5px] font-medium text-[#5A6B5C]" data-testid="stage-label">
+                  {status === 'paused' ? `Paused · ${stageText}` : stageText}
+                </p>
               </div>
-              <p className="mt-1 truncate text-[11px] font-medium text-[#5A6B5C] sm:text-xs" data-testid="stage-label">
-                {status === 'paused' ? `Paused · ${stageText}` : stageText}
-              </p>
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               {status === 'running' ? (
                 <button
                   type="button"
                   onClick={onPause}
-                  className="inline-flex h-10.5 items-center gap-1.5 rounded-xl bg-[#4F7051] px-3.5 text-sm font-medium text-[#FAF9F3] transition-colors hover:bg-[#425F44] whitespace-nowrap shrink-0 sm:gap-2 sm:px-4 [@media(max-height:520px)]:h-9.5"
+                  aria-label="Pause session"
+                  className="inline-flex h-9.5 items-center gap-1.5 rounded-xl bg-[#4F7051] px-3 text-xs font-medium text-[#FAF9F3] transition-colors hover:bg-[#425F44] whitespace-nowrap shrink-0"
                 >
-                  <Pause className="h-4 w-4 fill-current" aria-hidden="true" />
-                  <span>Pause</span>
+                  <Pause className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                  <span className="[@media(max-height:520px)]:hidden">Pause</span>
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={onResume}
-                  className="inline-flex h-10.5 items-center gap-1.5 rounded-xl bg-[#4F7051] px-3.5 text-sm font-medium text-[#FAF9F3] transition-colors hover:bg-[#425F44] whitespace-nowrap shrink-0 sm:gap-2 sm:px-4 [@media(max-height:520px)]:h-9.5"
+                  aria-label="Resume session"
+                  className="inline-flex h-9.5 items-center gap-1.5 rounded-xl bg-[#4F7051] px-3 text-xs font-medium text-[#FAF9F3] transition-colors hover:bg-[#425F44] whitespace-nowrap shrink-0"
                 >
-                  <Play className="h-4 w-4 fill-current" aria-hidden="true" />
-                  <span>Resume</span>
+                  <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                  <span className="[@media(max-height:520px)]:hidden">Resume</span>
                 </button>
               )}
 
@@ -741,9 +726,9 @@ export function ControlDock({
                 onClick={onReset}
                 aria-label="Reset session"
                 title="Reset"
-                className="inline-flex h-10.5 w-10.5 items-center justify-center rounded-xl border border-[#DAD6C8] bg-[#FAF9F3] text-[#4A5A4C] transition-colors hover:bg-[#EFECE2] hover:text-[#2C3A2E] shrink-0 [@media(max-height:520px)]:h-9.5 [@media(max-height:520px)]:w-9.5"
+                className="inline-flex h-9.5 w-9.5 items-center justify-center rounded-xl border border-[#DAD6C8] bg-[#FAF9F3] text-[#4A5A4C] transition-colors hover:bg-[#EFECE2] hover:text-[#2C3A2E] shrink-0"
               >
-                <RotateCcw className="h-[17px] w-[17px]" strokeWidth={1.85} />
+                <RotateCcw className="h-4 w-4" strokeWidth={1.85} />
               </button>
             </div>
           </div>

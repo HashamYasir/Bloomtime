@@ -17,12 +17,13 @@ import {
 import { GardenTextureSet } from './textures';
 import {
   BridgeGLB,
-  House1GLB,
   ModelErrorBoundary,
   PragodaGLB,
   useNormalizedStoneLantern,
 } from './ModelRegistry';
+import { getBridgeEndpoints } from './layout';
 import { LIGHTING_CONFIG } from './lightingConfig';
+import { computeMood } from './mood';
 
 function GlbStoneLanterns({
   lanternMatsRef,
@@ -205,9 +206,11 @@ export function JapaneseVillage({
   const pagodaY = useMemo(() => groundHeightAt(PAGODA_ANCHOR.x, PAGODA_ANCHOR.z), []);
   const toriiY = useMemo(() => groundHeightAt(TORII_ANCHOR.x, TORII_ANCHOR.z), []);
   const bridgeY = useMemo(() => {
-    const rimY = groundHeightAt(BRIDGE_ANCHOR.x, BRIDGE_ANCHOR.z);
+    const { start, end } = getBridgeEndpoints();
+    const startY = groundHeightAt(start[0], start[1]);
+    const endY = groundHeightAt(end[0], end[1]);
     const pondBase = groundHeightAt(POND_CENTER[0], POND_CENTER[1]);
-    return Math.max(rimY, pondBase + 0.24) + 0.08;
+    return Math.max(startY, endY, pondBase + 0.34) + 0.04;
   }, []);
   const wisteriaY = useMemo(() => groundHeightAt(WISTERIA_ANCHOR.x, WISTERIA_ANCHOR.z), []);
   const lanternsLitByTask = completedSteps >= 2;
@@ -216,37 +219,33 @@ export function JapaneseVillage({
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
     const g = computeGardenGrowth(growthRef.current);
-    const glowBase = g.villageLight;
+    const m = computeMood(growthRef.current);
 
     windowMatsRef.current.forEach((mat) => {
       if (!mat) return;
-      mat.emissiveIntensity = THREE.MathUtils.lerp(
-        LIGHTING_CONFIG.emissive.windowBaseMorning,
-        LIGHTING_CONFIG.emissive.windowBaseBloom,
-        glowBase,
-      );
+      mat.emissiveIntensity = THREE.MathUtils.lerp(0.04, 1.65, m.windowGlow);
     });
 
     lanternMatsRef.current.forEach((mat, i) => {
       if (!mat) return;
       const isReward = LANTERN_SPOTS[i]?.isReward;
+      const isLitByMood = i < m.lanternLitCount;
       const boost = isReward && lanternsLitByTask ? LIGHTING_CONFIG.emissive.lanternStep2Boost : 0;
-      const flicker = Math.sin(t * 3.1 + i * 1.7) * 0.06;
-      const base = THREE.MathUtils.lerp(
-        LIGHTING_CONFIG.emissive.lanternBaseMorning,
-        LIGHTING_CONFIG.emissive.lanternBaseBloom,
-        glowBase,
-      );
-      mat.emissiveIntensity = Math.max(0.18, base + boost + flicker);
+      const flicker = isLitByMood || boost > 0 ? Math.sin(t * 3.1 + i * 1.7) * 0.08 : 0;
+      const moodBase = isLitByMood ? 0.35 + m.lanternGlow * 1.35 : m.lanternGlow * 0.12;
+      mat.emissiveIntensity = Math.max(0.0, moodBase + boost + flicker);
     });
 
     lanternHalosRef.current.forEach((mesh, i) => {
       if (!mesh) return;
       const isReward = LANTERN_SPOTS[i]?.isReward;
-      const visible = (isReward && lanternsLitByTask) || glowBase > 0.46;
+      const isLitByMood = i < m.lanternLitCount;
+      const visible = (isReward && lanternsLitByTask) || isLitByMood;
       mesh.visible = visible;
       if (visible) {
-        const s = (isReward && lanternsLitByTask ? 1.55 : 0.78) * (0.94 + Math.sin(t * 2.4 + i) * 0.08);
+        const s =
+          (isReward && lanternsLitByTask ? 1.55 : 0.72 + m.lanternGlow * 0.48) *
+          (0.94 + Math.sin(t * 2.4 + i) * 0.08);
         mesh.scale.setScalar(s);
       }
     });
@@ -583,6 +582,22 @@ export function JapaneseVillage({
                   <meshStandardMaterial color="#563E2F" roughness={0.86} />
                 </mesh>
               </group>
+              {/* Extended engawa wooden veranda deck & bamboo eave poles for authentic Japanese minka silhouette */}
+              <mesh position={[0, 0.19, house.d * 0.5 + 0.22]} castShadow={castShadow} receiveShadow={castShadow}>
+                <boxGeometry args={[house.w + 0.12, 0.06, 0.44]} />
+                <meshStandardMaterial map={textures.woodMap} color="#5B4230" roughness={0.86} />
+              </mesh>
+              {[-house.w * 0.46, house.w * 0.46].map((ex, ei) => (
+                <mesh key={`ep-${ei}`} position={[ex, 0.62, house.d * 0.5 + 0.36]}>
+                  <cylinderGeometry args={[0.036, 0.04, 0.88, 6]} />
+                  <meshStandardMaterial color="#6D7A4D" roughness={0.78} />
+                </mesh>
+              ))}
+              {/* Subtle bamboo front eave overhang */}
+              <mesh position={[0, house.h * 0.84, house.d * 0.5 + 0.26]} rotation={[0.24, 0, 0]}>
+                <boxGeometry args={[house.w + 0.28, 0.045, 0.56]} />
+                <meshStandardMaterial color="#455058" roughness={0.78} />
+              </mesh>
               {/* Curved flared kawara tiled roof */}
               <mesh
                 geometry={geos.houseRoof}
@@ -599,11 +614,17 @@ export function JapaneseVillage({
                   side={THREE.DoubleSide}
                 />
               </mesh>
-              {/* Small ridge cap beam */}
+              {/* Ridge cap beam with traditional end-caps (onigawara) */}
               <mesh position={[0, house.h + 0.9, 0]}>
-                <boxGeometry args={[house.w * 0.24, 0.08, 0.12]} />
+                <boxGeometry args={[house.w * 0.26, 0.085, 0.12]} />
                 <meshStandardMaterial color="#2D3338" roughness={0.8} />
               </mesh>
+              {[-house.w * 0.14, house.w * 0.14].map((ox, oi) => (
+                <mesh key={`og-${oi}`} position={[ox, house.h + 0.93, 0]}>
+                  <boxGeometry args={[0.055, 0.13, 0.14]} />
+                  <meshStandardMaterial color="#252B30" roughness={0.82} />
+                </mesh>
+              ))}
               {/* Tea shop indigo noren curtain, warm chochin lantern & gentle steam wisps */}
               {house.isShop && (
                 <group position={[0, 0.84, house.d * 0.5 + 0.12]}>
@@ -618,7 +639,7 @@ export function JapaneseVillage({
                     <meshStandardMaterial
                       color="#FFF0C8"
                       emissive="#FFBA5A"
-                      emissiveIntensity={0.88}
+                      emissiveIntensity={1.25}
                       roughness={0.42}
                     />
                   </mesh>
@@ -638,21 +659,6 @@ export function JapaneseVillage({
               )}
             </group>
           );
-
-          if (house.id === 'east-cottage') {
-            return (
-              <ModelErrorBoundary key={house.id} fallback={proceduralHouse}>
-                <Suspense fallback={proceduralHouse}>
-                  <House1GLB
-                    position={[house.x, hy, house.z]}
-                    rotY={house.rotY + Math.PI * 0.5}
-                    scale={1.0}
-                    castShadow={castShadow}
-                  />
-                </Suspense>
-              </ModelErrorBoundary>
-            );
-          }
 
           return proceduralHouse;
         })}

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
-import gsap from 'gsap';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { QualityTier } from '../utils/detectSoftwareGl';
+import { useBloomStore } from '../store/useBloomStore';
 import { buildGardenLayoutV2 } from './terrain';
 import { createGardenTexturesV2 } from './textures';
 import { GardenTerrain } from './GardenTerrain';
@@ -14,14 +14,20 @@ import { Ecosystem } from './Ecosystem';
 import { DistantMountains } from './DistantMountains';
 import { ProceduralDetails } from './ProceduralDetails';
 import { LIGHTING_CONFIG } from './lightingConfig';
+import { computeCameraFraming } from './layout';
+import { computeMood } from './mood';
+import { ContactShadows, MistRibbons, SelectiveBloom } from './AtmosphereFX';
+import { GardenEvents } from './GardenEvents';
 
 interface GardenSceneProps {
-  progress: number;
   gardenSeed: number;
+  completedCount: number;
   completedSteps: number;
+  finaleActive: boolean;
   reducedMotion: boolean;
   isSoftGl: boolean;
   quality: QualityTier;
+  isRunning: boolean;
   onAutoDowngrade?: () => void;
 }
 
@@ -30,21 +36,29 @@ interface GardenSceneProps {
  * No automatic rotation, no automatic zoom, no floating island bobbing.
  */
 export function GardenScene({
-  progress,
   gardenSeed,
+  completedCount,
   completedSteps,
+  finaleActive,
   reducedMotion,
   isSoftGl,
   quality,
+  isRunning,
   onAutoDowngrade,
 }: GardenSceneProps) {
   const { gl, scene, camera, size, invalidate } = useThree();
   const keyLightRef = useRef<THREE.DirectionalLight>(null);
-  const growthRef = useRef<number>(progress);
-  const tweenObjRef = useRef({ value: progress });
+  const growthRef = useRef<number>(useBloomStore.getState().gardenProgress);
   const pollinationPulsesRef = useRef<Map<number, number>>(new Map());
   const castShadow = quality !== 'low' && !isSoftGl;
+  const elapsedSecRef = useRef(0);
+  const finaleTimeRef = useRef(0);
+  const bloomBoostRef = useRef(0);
+  const fpsRef = useRef(60);
 
+  const hemiLightRef = useRef<THREE.HemisphereLight>(null);
+  const bgColorRef = useRef<THREE.Color>(null);
+  const initMood = useMemo(() => computeMood(0), []);
   const layout = useMemo(() => buildGardenLayoutV2(gardenSeed, quality), [gardenSeed, quality]);
 
   const textures = useMemo(() => {
@@ -58,77 +72,98 @@ export function GardenScene({
 
   useEffect(() => {
     const pmrem = new THREE.PMREMGenerator(gl);
-    const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    const envScene = new RoomEnvironment();
+    const envTarget = pmrem.fromScene(envScene, 0.04);
     scene.environment = envTarget.texture;
-    scene.environmentIntensity = LIGHTING_CONFIG.environmentIntensity;
-    scene.fog = new THREE.Fog(
-      LIGHTING_CONFIG.fog.colorMorning,
-      LIGHTING_CONFIG.fog.near,
-      LIGHTING_CONFIG.fog.far,
-    );
+    scene.environmentIntensity = initMood.environmentIntensity;
+    scene.fog = new THREE.Fog(initMood.fogColor, initMood.fogNear, initMood.fogFar);
     return () => {
       scene.environment = null;
+      envScene.dispose();
       envTarget.dispose();
       pmrem.dispose();
     };
   }, [gl, scene]);
 
-  // Fixed sweeping vista framing across desktop, ultrawide, tablet, portrait & landscape phones
+  // Expose lightweight runtime metrics for automated leak/performance verification
   useEffect(() => {
-    const aspect = Math.max(0.4, size.width / Math.max(1, size.height));
-    const isPortrait = aspect < 0.85;
-    const isShortLandscape = size.height < 520 && aspect > 1.35;
+    const w = window as unknown as {
+      __BLOOMTIME_STATS__?: () => {
+        geometries: number;
+        textures: number;
+        calls: number;
+        triangles: number;
+        fps: number;
+        pixelRatio: number;
+      };
+    };
+    w.__BLOOMTIME_STATS__ = () => ({
+      geometries: gl.info.memory.geometries,
+      textures: gl.info.memory.textures,
+      calls: gl.info.render.calls,
+      triangles: gl.info.render.triangles,
+      fps: Math.round(fpsRef.current),
+      pixelRatio: gl.getPixelRatio(),
+    });
+    return () => {
+      delete w.__BLOOMTIME_STATS__;
+    };
+  }, [gl]);
 
-    const camX = isShortLandscape ? 0.8 : isPortrait ? 0.25 : 0.35;
-    const camY = isPortrait ? 4.65 : isShortLandscape ? 3.1 : 3.65;
-    const camZ = isPortrait
-      ? 18.8
-      : isShortLandscape
-        ? 13.2
-        : aspect > 1.9
-          ? 12.8
-          : 13.8;
+  const camBaseRef = useRef({ px: 0.25, py: 4.15, pz: 16, tx: 0.15, ty: 0.72, tz: -3.9 });
+  const pointerRef = useRef({ x: 0, y: 0 });
 
-    const targetX = isPortrait ? 0.15 : 0;
-    const targetY = isPortrait ? 0.15 : isShortLandscape ? 1.15 : 1.35;
-    const targetZ = isPortrait ? -1.8 : isShortLandscape ? -3.5 : -3.6;
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      if (reducedMotion) return;
+      pointerRef.current.x = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+      pointerRef.current.y = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
+    };
+    window.addEventListener('pointermove', onMove, { passive: true });
+    return () => window.removeEventListener('pointermove', onMove);
+  }, [reducedMotion]);
 
-    camera.position.set(camX, camY, camZ);
-    camera.lookAt(targetX, targetY, targetZ);
+  // Fixed sweeping vista framing mathematically fitted around UI chrome
+  useEffect(() => {
+    const framing = computeCameraFraming(size.width, size.height);
+    if (camera instanceof THREE.PerspectiveCamera) {
+      camera.fov = framing.fov;
+    }
+    camBaseRef.current = {
+      px: framing.position[0],
+      py: framing.position[1],
+      pz: framing.position[2],
+      tx: framing.target[0],
+      ty: framing.target[1],
+      tz: framing.target[2],
+    };
+    camera.position.set(framing.position[0], framing.position[1], framing.position[2]);
+    camera.lookAt(framing.target[0], framing.target[1], framing.target[2]);
     camera.updateProjectionMatrix();
     invalidate();
   }, [camera, size.width, size.height, invalidate]);
 
+  // Wake software-GL invalidation immediately when progress changes while staying decoupled from React state
   useEffect(() => {
-    if (reducedMotion || Math.abs(progress - growthRef.current) > 0.6) {
-      gsap.killTweensOf(tweenObjRef.current);
-      tweenObjRef.current.value = progress;
-      growthRef.current = progress;
-      invalidate();
-      return;
-    }
-    const tween = gsap.to(tweenObjRef.current, {
-      value: progress,
-      duration: 0.75,
-      ease: 'power2.out',
-      onUpdate: () => {
-        growthRef.current = tweenObjRef.current.value;
+    const unsub = useBloomStore.subscribe((state, prev) => {
+      if (state.gardenProgress !== prev.gardenProgress) {
+        if (reducedMotion || Math.abs(state.gardenProgress - growthRef.current) > 0.45) {
+          growthRef.current = state.gardenProgress;
+        }
         invalidate();
-      },
+      }
     });
-    return () => {
-      tween.kill();
-    };
-  }, [progress, reducedMotion, invalidate]);
+    return unsub;
+  }, [reducedMotion, invalidate]);
 
-  // Paced software-WebGL invalidation loop so SwiftShader renders reliably without stalls
+  // Paced software-WebGL invalidation loop; pauses completely in hidden tabs
   useEffect(() => {
     if (!isSoftGl) return;
     let alive = true;
     let timerId = 0;
 
     const scheduleNext = () => {
-      if (!alive) return;
+      if (!alive || document.hidden) return;
       const webgl = gl.getContext() as WebGL2RenderingContext;
       const canFence = typeof webgl?.fenceSync === 'function';
       if (canFence) {
@@ -145,7 +180,7 @@ export function GardenScene({
           } else {
             if (sync) webgl.deleteSync(sync);
             timerId = window.setTimeout(() => {
-              if (!alive) return;
+              if (!alive || document.hidden) return;
               invalidate();
               scheduleNext();
             }, 240);
@@ -154,32 +189,37 @@ export function GardenScene({
         timerId = window.setTimeout(poll, 8);
       } else {
         timerId = window.setTimeout(() => {
-          if (!alive) return;
+          if (!alive || document.hidden) return;
           invalidate();
           scheduleNext();
         }, 120);
       }
     };
 
-    invalidate();
-    scheduleNext();
+    const onVisibility = () => {
+      if (!document.hidden && alive) {
+        window.clearTimeout(timerId);
+        invalidate();
+        scheduleNext();
+      } else {
+        window.clearTimeout(timerId);
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    if (!document.hidden) {
+      invalidate();
+      scheduleNext();
+    }
     return () => {
       alive = false;
       window.clearTimeout(timerId);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [isSoftGl, gl, invalidate]);
 
-  const sunM = useMemo(() => new THREE.Color(LIGHTING_CONFIG.keyLight.colorMorning), []);
-  const sunB = useMemo(() => new THREE.Color(LIGHTING_CONFIG.keyLight.colorBloom), []);
-  const fillM = useMemo(() => new THREE.Color(LIGHTING_CONFIG.fillLight.colorMorning), []);
-  const fillB = useMemo(() => new THREE.Color(LIGHTING_CONFIG.fillLight.colorBloom), []);
-  const fogM = useMemo(() => new THREE.Color(LIGHTING_CONFIG.fog.colorMorning), []);
-  const fogB = useMemo(() => new THREE.Color(LIGHTING_CONFIG.fog.colorBloom), []);
   const fillLightRef = useRef<THREE.DirectionalLight>(null);
-  const sunBasePos = useMemo(
-    () => LIGHTING_CONFIG.sunDirection.clone().multiplyScalar(LIGHTING_CONFIG.sunLightDistance),
-    [],
-  );
+  const sunDirTmp = useMemo(() => LIGHTING_CONFIG.sunDirection.clone(), []);
 
   const perfRef = useRef({
     warmup: 45,
@@ -197,44 +237,85 @@ export function GardenScene({
   }, [quality]);
 
   useFrame((_, rawDelta) => {
-    const p = growthRef.current;
-    if (keyLightRef.current) {
-      keyLightRef.current.color.copy(sunM).lerp(sunB, p);
-      // Keep primary sunlight strictly aligned with the visible horizon sun direction
-      keyLightRef.current.position.set(
-        sunBasePos.x,
-        sunBasePos.y + 3.2 - p * 0.9,
-        sunBasePos.z,
-      );
-      keyLightRef.current.intensity = THREE.MathUtils.lerp(
-        LIGHTING_CONFIG.keyLight.intensityMorning,
-        LIGHTING_CONFIG.keyLight.intensityBloom,
-        p,
-      );
-    }
-    if (fillLightRef.current) {
-      fillLightRef.current.color.copy(fillM).lerp(fillB, p);
-      fillLightRef.current.intensity = THREE.MathUtils.lerp(
-        LIGHTING_CONFIG.fillLight.intensityMorning,
-        LIGHTING_CONFIG.fillLight.intensityBloom,
-        p,
-      );
-    }
-    if (scene.fog instanceof THREE.Fog) {
-      scene.fog.color.copy(fogM).lerp(fogB, p);
+    if (typeof document !== 'undefined' && document.hidden) return;
+    const dt = Math.min(rawDelta, 0.25);
+    elapsedSecRef.current += dt;
+
+    const targetProgress = useBloomStore.getState().gardenProgress;
+    if (reducedMotion || Math.abs(targetProgress - growthRef.current) > 0.5) {
+      growthRef.current = targetProgress;
+    } else {
+      growthRef.current = THREE.MathUtils.damp(growthRef.current, targetProgress, 4.2, dt);
     }
 
-    // Adaptive 60 FPS frame-time monitor (skipped on software GL or hidden tabs)
-    if (isSoftGl || typeof document === 'undefined' || document.hidden) return;
+    const p = growthRef.current;
+    const m = computeMood(p);
+
+    // Advance smooth 6.5s completion finale glow & pulse
+    if (finaleActive) {
+      finaleTimeRef.current = Math.min(7.5, finaleTimeRef.current + dt);
+      bloomBoostRef.current = Math.sin(Math.min(1, finaleTimeRef.current / 6.5) * Math.PI);
+    } else {
+      finaleTimeRef.current = 0;
+      bloomBoostRef.current = THREE.MathUtils.damp(bloomBoostRef.current, 0, 3.0, dt);
+    }
+
+    const finaleBoost = bloomBoostRef.current;
+
+    if (keyLightRef.current) {
+      keyLightRef.current.color.set(m.keyColor);
+      sunDirTmp.set(LIGHTING_CONFIG.sunDirection.x, Math.max(0.06, m.sunElevation), LIGHTING_CONFIG.sunDirection.z).normalize();
+      keyLightRef.current.position.copy(sunDirTmp).multiplyScalar(LIGHTING_CONFIG.sunLightDistance);
+      keyLightRef.current.position.y += 3.2;
+      keyLightRef.current.intensity = m.keyIntensity + finaleBoost * 0.28;
+    }
+    if (fillLightRef.current) {
+      fillLightRef.current.color.set(m.fillColor);
+      fillLightRef.current.intensity = m.fillIntensity;
+    }
+    if (hemiLightRef.current) {
+      hemiLightRef.current.color.set(m.hemiSky);
+      hemiLightRef.current.groundColor.set(m.hemiGround);
+      hemiLightRef.current.intensity = m.hemiIntensity;
+    }
+    if (scene.fog instanceof THREE.Fog) {
+      scene.fog.color.set(m.fogColor);
+      scene.fog.near = m.fogNear;
+      scene.fog.far = m.fogFar;
+    }
+    if (bgColorRef.current) {
+      bgColorRef.current.set(m.fogColor);
+    }
+    gl.toneMappingExposure = m.exposure + finaleBoost * 0.08;
+    scene.environmentIntensity = m.environmentIntensity;
+
+    // Gentle living camera drift + pointer parallax (strictly off under reducedMotion)
+    const cb = camBaseRef.current;
+    if (reducedMotion || isSoftGl) {
+      camera.position.set(cb.px, cb.py, cb.pz);
+      camera.lookAt(cb.tx, cb.ty, cb.tz);
+    } else {
+      const t = elapsedSecRef.current;
+      const goalX = cb.px + Math.sin(t * 0.14) * 0.22 + pointerRef.current.x * 0.28;
+      const goalY = cb.py + Math.sin(t * 0.11 + 1.2) * 0.08 - pointerRef.current.y * 0.14;
+      camera.position.x = THREE.MathUtils.damp(camera.position.x, goalX, 2.2, dt);
+      camera.position.y = THREE.MathUtils.damp(camera.position.y, goalY, 2.2, dt);
+      camera.position.z = cb.pz;
+      camera.lookAt(cb.tx, cb.ty, cb.tz);
+    }
+
+    // Track smoothed FPS & adaptive DPR scaling (tier step-down defers until session ends)
     const perf = perfRef.current;
     if (perf.warmup > 0) {
       perf.warmup--;
       return;
     }
-    const dt = Math.min(rawDelta, 0.25);
     perf.emaDelta = perf.emaDelta * 0.92 + dt * 0.08;
+    fpsRef.current = perf.emaDelta > 0.0001 ? 1 / perf.emaDelta : 60;
 
-    // Sustained drop below ~42 FPS (>23.8ms/frame) triggers graceful DPR scaling then tier step-down
+    if (isSoftGl) return;
+
+    // Sustained drop below ~42 FPS (>23.8ms/frame) reduces DPR immediately; tier changes wait until between sessions
     if (perf.emaDelta > 0.0238) {
       perf.slowAccum += dt;
       if (perf.slowAccum > 2.4) {
@@ -243,7 +324,7 @@ export function GardenScene({
         if (perf.dprScale > 0.78) {
           perf.dprScale = perf.dprScale > 0.9 ? 0.85 : 0.75;
           gl.setPixelRatio(Math.max(1, Math.round(baseDpr * perf.dprScale * 100) / 100));
-        } else if (!perf.downgraded && quality !== 'low' && onAutoDowngrade) {
+        } else if (!perf.downgraded && quality !== 'low' && !isRunning && onAutoDowngrade) {
           perf.downgraded = true;
           onAutoDowngrade();
         }
@@ -257,20 +338,21 @@ export function GardenScene({
 
   return (
     <>
-      <color attach="background" args={[LIGHTING_CONFIG.fog.colorMorning]} />
+      <color ref={bgColorRef} attach="background" args={[initMood.fogColor]} />
 
       <hemisphereLight
-        args={[
-          LIGHTING_CONFIG.hemiLight.skyColor,
-          LIGHTING_CONFIG.hemiLight.groundColor,
-          LIGHTING_CONFIG.hemiLight.intensity,
-        ]}
+        ref={hemiLightRef}
+        args={[initMood.hemiSky, initMood.hemiGround, initMood.hemiIntensity]}
       />
       <directionalLight
         ref={keyLightRef}
-        position={[sunBasePos.x, sunBasePos.y + 3.2, sunBasePos.z]}
-        intensity={LIGHTING_CONFIG.keyLight.intensityMorning}
-        color={LIGHTING_CONFIG.keyLight.colorMorning}
+        position={[
+          LIGHTING_CONFIG.sunDirection.x * LIGHTING_CONFIG.sunLightDistance,
+          4.2,
+          LIGHTING_CONFIG.sunDirection.z * LIGHTING_CONFIG.sunLightDistance,
+        ]}
+        intensity={initMood.keyIntensity}
+        color={initMood.keyColor}
         castShadow={castShadow}
         shadow-mapSize-width={shadowMapRes}
         shadow-mapSize-height={shadowMapRes}
@@ -287,8 +369,8 @@ export function GardenScene({
       <directionalLight
         ref={fillLightRef}
         position={LIGHTING_CONFIG.fillLight.position}
-        intensity={LIGHTING_CONFIG.fillLight.intensityMorning}
-        color={LIGHTING_CONFIG.fillLight.colorMorning}
+        intensity={initMood.fillIntensity}
+        color={initMood.fillColor}
       />
 
       <Ecosystem
@@ -343,6 +425,19 @@ export function GardenScene({
         quality={quality}
         castShadow={castShadow}
       />
+
+      <ContactShadows />
+      <MistRibbons growthRef={growthRef} elapsedSecRef={elapsedSecRef} reducedMotion={reducedMotion} />
+      <GardenEvents
+        gardenSeed={gardenSeed}
+        completedCount={completedCount}
+        completedSteps={completedSteps}
+        growthRef={growthRef}
+        finaleTimeRef={finaleTimeRef}
+        elapsedSecRef={elapsedSecRef}
+        reducedMotion={reducedMotion}
+      />
+      <SelectiveBloom enabled={quality === 'high' && !isSoftGl} bloomBoostRef={bloomBoostRef} />
     </>
   );
 }

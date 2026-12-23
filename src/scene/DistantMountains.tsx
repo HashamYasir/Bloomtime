@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { QualityTier } from '../utils/detectSoftwareGl';
 import { LIGHTING_CONFIG } from './lightingConfig';
+import { computeMood } from './mood';
 
 interface DistantMountainsProps {
   growthRef: React.MutableRefObject<number>;
@@ -140,7 +141,7 @@ export function DistantMountains({ growthRef, quality }: DistantMountainsProps) 
         uMistColor: { value: new THREE.Color(LIGHTING_CONFIG.fog.colorMorning) },
         uSunScatterColor: { value: new THREE.Color(LIGHTING_CONFIG.mountains.sunScatterMorning) },
         uSunDir: { value: LIGHTING_CONFIG.sunDirection.clone() },
-        uHazeStrength: { value: spec.hazeStrength },
+        uHazeStrength: { value: spec.hazeStrength as number },
         uBloom: { value: 0 },
       };
       return {
@@ -163,15 +164,17 @@ export function DistantMountains({ growthRef, quality }: DistantMountainsProps) 
 
   useFrame(() => {
     const p = growthRef.current;
-    tmpMist.copy(mistM).lerp(mistB, p);
-    tmpScatter.copy(scatterM).lerp(scatterB, p);
+    const m = computeMood(p);
+    tmpMist.set(m.fogColor);
+    tmpScatter.set(m.mountainScatter);
     for (let i = 0; i < rangeAssets.length; i++) {
       const ra = rangeAssets[i];
-      ra.uniforms.uBaseColor.value.copy(ra.baseM).lerp(ra.baseB, p);
-      ra.uniforms.uRidgeColor.value.copy(ra.ridgeM).lerp(ra.ridgeB, p);
+      ra.uniforms.uBaseColor.value.copy(ra.baseM).lerp(ra.baseB, p).lerp(tmpMist, m.mountainHazeBoost * 0.45);
+      ra.uniforms.uRidgeColor.value.copy(ra.ridgeM).lerp(ra.ridgeB, p).lerp(tmpMist, m.mountainHazeBoost * 0.55);
       ra.uniforms.uMistColor.value.copy(tmpMist);
       ra.uniforms.uSunScatterColor.value.copy(tmpScatter);
-      ra.uniforms.uBloom.value = p;
+      ra.uniforms.uHazeStrength.value = Math.min(0.95, ra.spec.hazeStrength + m.mountainHazeBoost);
+      ra.uniforms.uBloom.value = m.sunOpacity;
     }
   });
 

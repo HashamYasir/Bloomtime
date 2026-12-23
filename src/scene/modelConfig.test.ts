@@ -13,12 +13,13 @@ import {
   selectSpacedIndices,
 } from './modelPaths';
 
-test('active model paths reference exact files under /models/ with Pine_Tree and House_2 excluded', () => {
-  assert.equal(ACTIVE_MODEL_PATHS.length, 13);
+test('active model paths reference exact 12 active files under /models/', () => {
+  assert.equal(ACTIVE_MODEL_PATHS.length, 12);
   assert.ok(ACTIVE_MODEL_PATHS.includes('/models/Pragoda.glb'));
   assert.ok(!ACTIVE_MODEL_PATHS.includes('/models/Pine_Tree.glb' as never));
+  assert.ok(!ACTIVE_MODEL_PATHS.includes('/models/House_1.glb' as never));
   assert.ok(!ACTIVE_MODEL_PATHS.includes('/models/House_2.glb' as never));
-  assert.deepEqual([...EXCLUDED_MODEL_PATHS], ['/models/Pine_Tree.glb', '/models/House_2.glb']);
+  assert.equal(EXCLUDED_MODEL_PATHS.length, 0);
   for (const path of Object.values(MODEL_PATHS)) {
     assert.match(path, /^\/models\/[A-Za-z0-9_]+\.glb$/);
   }

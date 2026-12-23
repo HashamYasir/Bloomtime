@@ -7,6 +7,7 @@ import { computeGardenGrowth, computePlantProgress } from '../utils/growthMath';
 import { createDriftingPetalGeometry } from './geometries';
 import { POND_CENTER, PlantPlacement, TORII_ANCHOR, groundHeightAt } from './terrain';
 import { LIGHTING_CONFIG } from './lightingConfig';
+import { computeMood } from './mood';
 import { ModelErrorBoundary, useButterflyAsset, useFlyingGullAsset } from './ModelRegistry';
 
 interface EcosystemProps {
@@ -674,18 +675,22 @@ export function Ecosystem({
   );
 
   const skyUniforms = useMemo(
-    () => ({
-      uZenithColor: { value: new THREE.Color(LIGHTING_CONFIG.sky.zenithMorning) },
-      uMidColor: { value: new THREE.Color(LIGHTING_CONFIG.sky.midMorning) },
-      uHorizonColor: { value: new THREE.Color(LIGHTING_CONFIG.sky.horizonMorning) },
-      uSunDir: { value: LIGHTING_CONFIG.sunDirection.clone() },
-      uSunCoreColor: { value: new THREE.Color(LIGHTING_CONFIG.sky.sunCoreColor) },
-      uSunHaloColor: { value: new THREE.Color(LIGHTING_CONFIG.sky.sunHaloColor) },
-      uCloudColor: { value: new THREE.Color(LIGHTING_CONFIG.sky.cloudTintMorning) },
-      uCloudHighlight: { value: new THREE.Color(LIGHTING_CONFIG.sky.cloudHighlightColor) },
-      uWarmth: { value: 0 },
-      uTime: { value: 0 },
-    }),
+    () => {
+      const m0 = computeMood(0);
+      return {
+        uZenithColor: { value: new THREE.Color(m0.skyZenith) },
+        uMidColor: { value: new THREE.Color(m0.skyMid) },
+        uHorizonColor: { value: new THREE.Color(m0.skyHorizon) },
+        uSunDir: { value: LIGHTING_CONFIG.sunDirection.clone() },
+        uSunCoreColor: { value: new THREE.Color(m0.sunCoreColor) },
+        uSunHaloColor: { value: new THREE.Color(m0.sunHaloColor) },
+        uCloudColor: { value: new THREE.Color(m0.cloudColor) },
+        uCloudHighlight: { value: new THREE.Color(m0.cloudHighlight) },
+        uSunOpacity: { value: m0.sunOpacity },
+        uWarmth: { value: 0 },
+        uTime: { value: 0 },
+      };
+    },
     [],
   );
 
@@ -702,18 +707,25 @@ export function Ecosystem({
     const dt = Math.min(delta, 0.05);
     const t = clock.getElapsedTime();
     const g = computeGardenGrowth(growthRef.current);
+    const m = computeMood(growthRef.current);
 
     if (skyMatRef.current) {
-      skyMatRef.current.uniforms.uZenithColor.value.copy(zenM).lerp(zenB, g.sunWarmth);
-      skyMatRef.current.uniforms.uMidColor.value.copy(midM).lerp(midB, g.sunWarmth);
-      skyMatRef.current.uniforms.uHorizonColor.value.copy(horM).lerp(horB, g.sunWarmth);
-      skyMatRef.current.uniforms.uCloudColor.value.copy(cldM).lerp(cldB, g.sunWarmth);
-      skyMatRef.current.uniforms.uWarmth.value = g.sunWarmth;
+      skyMatRef.current.uniforms.uZenithColor.value.set(m.skyZenith);
+      skyMatRef.current.uniforms.uMidColor.value.set(m.skyMid);
+      skyMatRef.current.uniforms.uHorizonColor.value.set(m.skyHorizon);
+      skyMatRef.current.uniforms.uCloudColor.value.set(m.cloudColor);
+      skyMatRef.current.uniforms.uCloudHighlight.value.set(m.cloudHighlight);
+      skyMatRef.current.uniforms.uSunHaloColor.value.set(m.sunHaloColor);
+      skyMatRef.current.uniforms.uSunOpacity.value = m.sunOpacity;
+      skyMatRef.current.uniforms.uSunDir.value
+        .set(LIGHTING_CONFIG.sunDirection.x, m.sunElevation, LIGHTING_CONFIG.sunDirection.z)
+        .normalize();
+      skyMatRef.current.uniforms.uWarmth.value = m.sunOpacity;
       skyMatRef.current.uniforms.uTime.value = t;
     }
 
     if (pollenRef.current) {
-      const act = g.atmosphereActivity;
+      const act = m.particleActivity;
       for (let idx = 0; idx < pollenSeeds.length; idx++) {
         const p = pollenSeeds[idx];
         const y = p.y + Math.sin(t * p.speed + p.phase) * 0.25;
@@ -728,25 +740,28 @@ export function Ecosystem({
     }
 
     if (petalsRef.current) {
-      const act = 0.45 + g.atmosphereActivity * 0.62;
-      for (let idx = 0; idx < petalSeeds.length; idx++) {
-        const pt = petalSeeds[idx];
-        const fall = (((pt.yOff - t * pt.speed * (reducedMotion ? 0.35 : 1)) % 5.2) + 5.2) % 5.2;
-        const swayX = Math.sin(t * 0.9 + pt.phase) * 0.5;
-        _dummy.position.set(pt.x + swayX, fall + 0.1, pt.z + Math.cos(t * 0.7 + pt.phase) * 0.32);
-        _dummy.rotation.set(t * 0.9 + pt.phase, t * 0.6, Math.sin(t + pt.phase) * 0.8);
-        _dummy.scale.setScalar(0.078 * act);
-        _dummy.updateMatrix();
-        petalsRef.current.setMatrixAt(idx, _dummy.matrix);
+      const act = 0.08 + m.particleActivity * 1.02;
+      petalsRef.current.visible = m.particleActivity > 0.1;
+      if (petalsRef.current.visible) {
+        for (let idx = 0; idx < petalSeeds.length; idx++) {
+          const pt = petalSeeds[idx];
+          const fall = (((pt.yOff - t * pt.speed * (reducedMotion ? 0.35 : 1)) % 5.2) + 5.2) % 5.2;
+          const swayX = Math.sin(t * 0.9 + pt.phase) * 0.5;
+          _dummy.position.set(pt.x + swayX, fall + 0.1, pt.z + Math.cos(t * 0.7 + pt.phase) * 0.32);
+          _dummy.rotation.set(t * 0.9 + pt.phase, t * 0.6, Math.sin(t + pt.phase) * 0.8);
+          _dummy.scale.setScalar(0.078 * act);
+          _dummy.updateMatrix();
+          petalsRef.current.setMatrixAt(idx, _dummy.matrix);
+        }
+        petalsRef.current.instanceMatrix.needsUpdate = true;
       }
-      petalsRef.current.instanceMatrix.needsUpdate = true;
     }
 
     if (fireflyRef.current && fireflyMatRef.current) {
-      const ff = g.fireflyActivity;
+      const ff = Math.max(g.fireflyActivity, m.fireflyGlow);
       fireflyMatRef.current.opacity = ff * 0.92;
-      fireflyRef.current.visible = ff > 0.03;
-      if (ff > 0.03) {
+      fireflyRef.current.visible = ff > 0.04;
+      if (ff > 0.04) {
         for (let idx = 0; idx < fireflySeeds.length; idx++) {
           const f = fireflySeeds[idx];
           const pulse = 0.55 + Math.sin(t * 2.8 + f.phase) * 0.45;
@@ -754,7 +769,7 @@ export function Ecosystem({
           const y = f.y + Math.cos(t * f.speed * 0.7 + f.phase) * 0.22;
           const z = f.z + Math.sin(t * f.speed * 0.4 + f.phase * 1.3) * 0.3;
           _dummy.position.set(x, y, z);
-          _dummy.scale.setScalar(Math.max(0.0001, 0.038 * ff * pulse));
+          _dummy.scale.setScalar(Math.max(0.0001, 0.04 * ff * pulse));
           _dummy.updateMatrix();
           fireflyRef.current.setMatrixAt(idx, _dummy.matrix);
         }
@@ -817,6 +832,7 @@ export function Ecosystem({
             uniform vec3 uSunHaloColor;
             uniform vec3 uCloudColor;
             uniform vec3 uCloudHighlight;
+            uniform float uSunOpacity;
             uniform float uWarmth;
             uniform float uTime;
             varying vec3 vWorldPos;
@@ -825,32 +841,31 @@ export function Ecosystem({
               vec3 dir = normalize(vWorldPos);
               float h = dir.y;
 
-              // 3-stop golden-hour sky gradient: warm cream-peach horizon → blush → dusty lavender-blue zenith
               vec3 lowToMid = mix(uHorizonColor, uMidColor, smoothstep(0.02, 0.22, h));
               vec3 col = mix(lowToMid, uZenithColor, smoothstep(0.18, 0.56, h));
 
               // Atmospheric golden glow aligned strictly with DirectionalLight sunDirection
               float sunDot = max(0.0, dot(dir, normalize(uSunDir)));
-              float wideGlow = pow(sunDot, 11.0) * (0.28 + uWarmth * 0.14);
-              float innerHalo = pow(sunDot, 64.0) * 0.58;
-              float sunDisc = smoothstep(0.99945, 0.99982, sunDot);
-              // Subtle painterly horizon haze softening lower edge of sun disc
-              float horizonFade = smoothstep(0.02, 0.1, h);
+              float wideGlow = pow(sunDot, 11.0) * (0.34 + uWarmth * 0.16) * uSunOpacity;
+              float innerHalo = pow(sunDot, 64.0) * 0.62 * uSunOpacity;
+              float sunDisc = smoothstep(0.99945, 0.99982, sunDot) * uSunOpacity;
+              float horizonFade = smoothstep(0.01, 0.09, h);
 
-              col = mix(col, uSunHaloColor, clamp(wideGlow * 0.72, 0.0, 0.58));
-              col += uSunHaloColor * innerHalo * 0.52 * horizonFade;
-              col = mix(col, uSunCoreColor, sunDisc * 0.96 * horizonFade);
+              col = mix(col, uSunHaloColor, clamp(wideGlow * 0.75, 0.0, 0.62));
+              col += uSunHaloColor * innerHalo * 0.56 * horizonFade;
+              col = mix(col, uSunCoreColor, sunDisc * 0.98 * horizonFade);
 
-              // Subtle drifting wispy peach-lavender sunset clouds (zero textures/extra passes)
+              // Drifting overcast clouds at 0%, thinning into sunlit wisps at 100%
               vec2 cuv = dir.xz / (max(0.14, h + 0.08));
               cuv.x += uTime * 0.004;
               float w1 = sin(cuv.x * 0.9 + cuv.y * 0.55) * 0.5 + 0.5;
               float w2 = sin(cuv.x * 2.1 - cuv.y * 1.3 + 1.4) * 0.5 + 0.5;
               float w3 = cos(cuv.x * 3.7 + cuv.y * 2.2 - 0.8) * 0.5 + 0.5;
-              float cloudShape = smoothstep(0.56, 0.84, w1 * 0.52 + w2 * 0.32 + w3 * 0.16);
-              float cloudMask = cloudShape * smoothstep(0.08, 0.22, h) * smoothstep(0.76, 0.32, h);
-              vec3 cloudCol = mix(uCloudColor, uCloudHighlight, pow(sunDot, 3.0) * 0.85);
-              col = mix(col, cloudCol, cloudMask * 0.42);
+              float cloudThreshold = mix(0.32, 0.58, uSunOpacity);
+              float cloudShape = smoothstep(cloudThreshold, cloudThreshold + 0.28, w1 * 0.52 + w2 * 0.32 + w3 * 0.16);
+              float cloudMask = cloudShape * smoothstep(0.05, 0.2, h) * smoothstep(0.84, 0.28, h);
+              vec3 cloudCol = mix(uCloudColor, uCloudHighlight, pow(sunDot, 3.0) * 0.85 * uSunOpacity);
+              col = mix(col, cloudCol, cloudMask * mix(0.55, 0.38, uSunOpacity));
 
               gl_FragColor = vec4(col, 1.0);
             }

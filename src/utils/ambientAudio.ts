@@ -453,6 +453,16 @@ class BloomAudioEngine {
     this.windNode = null;
     this.streamLowNode = null;
     this.streamHighNode = null;
+    try { this.windFilter?.disconnect(); } catch { /* noop */ }
+    try { this.streamLowFilter?.disconnect(); } catch { /* noop */ }
+    try { this.streamHighFilter?.disconnect(); } catch { /* noop */ }
+    try { this.streamGain?.disconnect(); } catch { /* noop */ }
+    try { this.masterGain?.disconnect(); } catch { /* noop */ }
+    this.windFilter = null;
+    this.streamLowFilter = null;
+    this.streamHighFilter = null;
+    this.streamGain = null;
+    this.masterGain = null;
     if (this.ctx) {
       this.ctx.close().catch(() => {});
       this.ctx = null;

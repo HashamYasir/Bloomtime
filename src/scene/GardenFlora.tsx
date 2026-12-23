@@ -29,6 +29,7 @@ import {
   ModelErrorBoundary,
   SakuraTreeGLB,
 } from './ModelRegistry';
+import { computeMood } from './mood';
 
 interface GardenFloraProps {
   layout: GardenLayoutV2;
@@ -864,6 +865,7 @@ export function GardenFlora({
   quality,
 }: GardenFloraProps) {
   const grassRef = useRef<THREE.InstancedMesh>(null);
+  const grassMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const floretsRef = useRef<THREE.InstancedMesh>(null);
   const castShadow = quality !== 'low';
 
@@ -904,6 +906,11 @@ export function GardenFlora({
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
     const gState = computeGardenGrowth(growthRef.current);
+    const m = computeMood(growthRef.current);
+
+    if (grassMatRef.current) {
+      grassMatRef.current.color.set(m.grassTint);
+    }
 
     if (grassRef.current) {
       const list = layout.grass;
@@ -952,7 +959,7 @@ export function GardenFlora({
         frustumCulled={false}
         receiveShadow={castShadow}
       >
-        <meshStandardMaterial color="#FFFFFF" roughness={0.86} side={THREE.DoubleSide} />
+        <meshStandardMaterial ref={grassMatRef} color="#FFFFFF" roughness={0.86} side={THREE.DoubleSide} />
       </instancedMesh>
 
       <instancedMesh ref={floretsRef} args={[geos.floret, undefined, layout.florets.length]} frustumCulled={false}>

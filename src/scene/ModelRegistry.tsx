@@ -18,6 +18,7 @@ import {
   selectSpacedIndices,
 } from './modelPaths';
 import type { BambooCulm, PlantPlacement, RockPlacement } from './terrain';
+import { computeMood } from './mood';
 
 // Preload all 13 actively integrated GLB models once into drei's shared cache
 for (const path of ACTIVE_MODEL_PATHS) {
@@ -84,15 +85,6 @@ interface SakuraTreeGLBProps {
   phase: number;
 }
 
-/**
- * Shared normalized template cache for `Sakura_Tree.glb`.
- */
-let _sakuraTemplateCache: {
-  group: THREE.Group;
-  scale: number;
-  offset: [number, number, number];
-} | null = null;
-
 export function SakuraTreeGLB({
   position,
   rotY,
@@ -105,72 +97,73 @@ export function SakuraTreeGLB({
   const rootRef = useRef<THREE.Group>(null);
 
   const instance = useMemo(() => {
-    if (!_sakuraTemplateCache) {
-      const base = gltf.scene.clone(true);
-      base.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(base);
-      const norm = computeNormalizedScaleAndOffset(
-        [box.min.x, box.min.y, box.min.z],
-        [box.max.x, box.max.y, box.max.z],
-        MODEL_TARGET_HEIGHTS.sakuraTree,
-      );
+    const base = gltf.scene.clone(true);
+    base.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(base);
+    const norm = computeNormalizedScaleAndOffset(
+      [box.min.x, box.min.y, box.min.z],
+      [box.max.x, box.max.y, box.max.z],
+      MODEL_TARGET_HEIGHTS.sakuraTree,
+    );
 
-      base.traverse((child) => {
-        if (!(child instanceof THREE.Mesh)) return;
-        const mats = Array.isArray(child.material) ? child.material : [child.material];
-        const nextMats = mats.map((m) => {
-          if (!(m instanceof THREE.MeshStandardMaterial)) return m;
-          const mat = m.clone();
-          mat.metalness = 0;
-          if (mat.name.toLowerCase().includes('leaf') || mat.map) {
-            // Preserve the original embedded texture UVs/orientation (zero extra VRAM/flipY issues)
-            // and tint its soft foliage card to authentic cherry-blossom sakura pink.
-            mat.color.set('#F7B9CC');
-            mat.emissive.set('#4A2030');
-            mat.emissiveIntensity = 0.12;
-            mat.alphaTest = 0.3;
-            mat.transparent = false;
-            mat.side = THREE.DoubleSide;
-            mat.roughness = 0.72;
-            mat.needsUpdate = true;
-          } else {
-            // Warm cherry-bark wood trunk
-            mat.color.set('#4A3229');
-            mat.roughness = 0.9;
-          }
-          return mat;
-        });
-        child.material = Array.isArray(child.material) ? nextMats : nextMats[0];
+    const clonedMaterials: THREE.Material[] = [];
+    const leafMaterials: THREE.MeshStandardMaterial[] = [];
+    base.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      child.castShadow = castShadow;
+      child.receiveShadow = castShadow;
+      const mats = Array.isArray(child.material) ? child.material : [child.material];
+      const nextMats = mats.map((m) => {
+        if (!(m instanceof THREE.MeshStandardMaterial)) return m;
+        const mat = m.clone();
+        clonedMaterials.push(mat);
+        mat.metalness = 0;
+        if (mat.name.toLowerCase().includes('leaf') || mat.map) {
+          leafMaterials.push(mat);
+          mat.color.set('#B2AFB8');
+          mat.emissive.set('#4A2030');
+          mat.emissiveIntensity = 0.02;
+          mat.alphaTest = 0.3;
+          mat.transparent = false;
+          mat.side = THREE.DoubleSide;
+          mat.roughness = 0.72;
+          mat.needsUpdate = true;
+        } else {
+          mat.color.set('#4A3229');
+          mat.roughness = 0.9;
+        }
+        return mat;
       });
-
-      _sakuraTemplateCache = {
-        group: base,
-        scale: norm.scale,
-        offset: norm.offset,
-      };
-    }
-
-    const cloned = _sakuraTemplateCache.group.clone(true);
-    cloned.traverse((child) => {
-      if (child instanceof THREE.Mesh) {
-        child.castShadow = castShadow;
-        child.receiveShadow = castShadow;
-      }
+      child.material = Array.isArray(child.material) ? nextMats : nextMats[0];
     });
+
     return {
-      object: cloned,
-      scale: _sakuraTemplateCache.scale,
-      offset: _sakuraTemplateCache.offset,
+      object: base,
+      scale: norm.scale,
+      offset: norm.offset,
+      clonedMaterials,
+      leafMaterials,
     };
   }, [gltf.scene, castShadow]);
+
+  useEffect(() => {
+    return () => {
+      instance.clonedMaterials.forEach((m) => m.dispose());
+    };
+  }, [instance]);
 
   useFrame(({ clock }) => {
     if (!rootRef.current) return;
     const g = computeGardenGrowth(growthRef.current);
+    const m = computeMood(growthRef.current);
     const t = clock.getElapsedTime();
     const s = scale * (0.72 + g.treeBloom * 0.32);
     rootRef.current.scale.setScalar(s);
     rootRef.current.rotation.z = Math.sin(t * 0.58 + phase) * 0.014;
+    for (let i = 0; i < instance.leafMaterials.length; i++) {
+      instance.leafMaterials[i].color.set(m.sakuraTint);
+      instance.leafMaterials[i].emissiveIntensity = 0.02 + m.sunOpacity * 0.14;
+    }
   });
 
   return (
@@ -194,7 +187,7 @@ export function SakuraTreeGLB({
 export function useNormalizedStoneLantern() {
   const gltf = useGLTF(MODEL_PATHS.stoneLantern);
 
-  return useMemo(() => {
+  const merged = useMemo(() => {
     gltf.scene.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(gltf.scene);
     const norm = computeNormalizedScaleAndOffset(
@@ -230,12 +223,12 @@ export function useNormalizedStoneLantern() {
 
     const mergeSafe = (list: THREE.BufferGeometry[]) => {
       if (list.length === 0) return null;
-      const merged = mergeGeometries(list, false);
+      const mergedGeo = mergeGeometries(list, false);
       list.forEach((g) => g.dispose());
-      if (merged) {
-        merged.computeBoundingSphere();
+      if (mergedGeo) {
+        mergedGeo.computeBoundingSphere();
       }
-      return merged;
+      return mergedGeo;
     };
 
     return {
@@ -244,6 +237,16 @@ export function useNormalizedStoneLantern() {
       glassGeo: mergeSafe(glassParts),
     };
   }, [gltf.scene]);
+
+  useEffect(() => {
+    return () => {
+      merged.stoneGeo?.dispose();
+      merged.fireboxGeo?.dispose();
+      merged.glassGeo?.dispose();
+    };
+  }, [merged]);
+
+  return merged;
 }
 
 interface PondGLBProps {
@@ -282,6 +285,7 @@ export function PondGLB({
       targetDepth,
     );
 
+    const clonedMaterials: THREE.Material[] = [];
     cloned.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
       child.castShadow = false;
@@ -290,6 +294,7 @@ export function PondGLB({
       const next = mats.map((m) => {
         if (!(m instanceof THREE.MeshStandardMaterial)) return m;
         const mat = m.clone();
+        clonedMaterials.push(mat);
         mat.metalness = 0;
         mat.roughness = 0.86;
         if (mat.map) {
@@ -301,8 +306,14 @@ export function PondGLB({
       child.material = Array.isArray(child.material) ? next : next[0];
     });
 
-    return { object: cloned, scale: fit.scale, offset: fit.offset };
+    return { object: cloned, scale: fit.scale, offset: fit.offset, clonedMaterials };
   }, [gltf.scene, targetWidth, targetDepth, targetHeight, castShadow]);
+
+  useEffect(() => {
+    return () => {
+      normalized.clonedMaterials.forEach((m) => m.dispose());
+    };
+  }, [normalized]);
 
   return (
     <group
@@ -963,61 +974,6 @@ export function PragodaGLB({
   );
 }
 
-/**
- * Shared normalized template cache for `House_1.glb`.
- */
-let _house1Cache: { geometry: THREE.BufferGeometry; material: THREE.MeshStandardMaterial } | null = null;
-
-export function House1GLB({
-  position,
-  rotY,
-  scale = 1,
-  castShadow,
-}: {
-  position: [number, number, number];
-  rotY: number;
-  scale?: number;
-  castShadow: boolean;
-}) {
-  const gltf = useGLTF(MODEL_PATHS.house1);
-
-  const asset = useMemo(() => {
-    if (!_house1Cache) {
-      _house1Cache = extractNormalizedSingleMesh(gltf.scene, 'height', MODEL_TARGET_HEIGHTS.house1, {
-        roughness: 0.86,
-      });
-    }
-    return _house1Cache;
-  }, [gltf.scene]);
-
-  if (!asset) return null;
-
-  return (
-    <group
-      name="village-house1-glb"
-      position={[position[0], position[1] - 0.12, position[2]]}
-      rotation={[0, rotY, 0]}
-      scale={scale}
-    >
-      <mesh
-        geometry={asset.geometry}
-        material={asset.material}
-        castShadow={castShadow}
-        receiveShadow={castShadow}
-      />
-    </group>
-  );
-}
-
-/**
- * Shared normalized template cache for `Maple_Tree.glb` (10k tris, 16MB VRAM).
- */
-let _mapleTemplateCache: {
-  group: THREE.Group;
-  scale: number;
-  offset: [number, number, number];
-} | null = null;
-
 export function MapleTreeGLB({
   position,
   rotY,
@@ -1037,69 +993,72 @@ export function MapleTreeGLB({
   const rootRef = useRef<THREE.Group>(null);
 
   const instance = useMemo(() => {
-    if (!_mapleTemplateCache) {
-      const base = gltf.scene.clone(true);
-      base.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(base);
-      const norm = computeNormalizedScaleAndOffset(
-        [box.min.x, box.min.y, box.min.z],
-        [box.max.x, box.max.y, box.max.z],
-        MODEL_TARGET_HEIGHTS.mapleTree,
-      );
+    const base = gltf.scene.clone(true);
+    base.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(base);
+    const norm = computeNormalizedScaleAndOffset(
+      [box.min.x, box.min.y, box.min.z],
+      [box.max.x, box.max.y, box.max.z],
+      MODEL_TARGET_HEIGHTS.mapleTree,
+    );
 
-      base.traverse((child) => {
-        if (!(child instanceof THREE.Mesh)) return;
-        const mats = Array.isArray(child.material) ? child.material : [child.material];
-        const nextMats = mats.map((m) => {
-          if (!(m instanceof THREE.MeshStandardMaterial)) return m;
-          const mat = m.clone();
-          mat.metalness = 0;
-          if (mat.map) {
-            mat.map.colorSpace = THREE.SRGBColorSpace;
-          }
-          if (mat.name.toLowerCase().includes('leave') || mat.name.toLowerCase().includes('leaf')) {
-            mat.alphaTest = 0.34;
-            mat.transparent = false;
-            mat.side = THREE.DoubleSide;
-            mat.roughness = 0.78;
-            mat.color.set('#F5D8C8');
-            mat.needsUpdate = true;
-          } else {
-            mat.roughness = 0.92;
-          }
-          return mat;
-        });
-        child.material = Array.isArray(child.material) ? nextMats : nextMats[0];
+    const clonedMaterials: THREE.Material[] = [];
+    const leafMaterials: THREE.MeshStandardMaterial[] = [];
+    base.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      child.castShadow = castShadow;
+      child.receiveShadow = castShadow;
+      const mats = Array.isArray(child.material) ? child.material : [child.material];
+      const nextMats = mats.map((m) => {
+        if (!(m instanceof THREE.MeshStandardMaterial)) return m;
+        const mat = m.clone();
+        clonedMaterials.push(mat);
+        mat.metalness = 0;
+        if (mat.map) {
+          mat.map.colorSpace = THREE.SRGBColorSpace;
+        }
+        if (mat.name.toLowerCase().includes('leave') || mat.name.toLowerCase().includes('leaf')) {
+          leafMaterials.push(mat);
+          mat.alphaTest = 0.34;
+          mat.transparent = false;
+          mat.side = THREE.DoubleSide;
+          mat.roughness = 0.78;
+          mat.color.set('#8B7D7D');
+          mat.needsUpdate = true;
+        } else {
+          mat.roughness = 0.92;
+        }
+        return mat;
       });
-
-      _mapleTemplateCache = {
-        group: base,
-        scale: norm.scale,
-        offset: norm.offset,
-      };
-    }
-
-    const cloned = _mapleTemplateCache.group.clone(true);
-    cloned.traverse((child) => {
-      if (child instanceof THREE.Mesh) {
-        child.castShadow = castShadow;
-        child.receiveShadow = castShadow;
-      }
+      child.material = Array.isArray(child.material) ? nextMats : nextMats[0];
     });
+
     return {
-      object: cloned,
-      scale: _mapleTemplateCache.scale,
-      offset: _mapleTemplateCache.offset,
+      object: base,
+      scale: norm.scale,
+      offset: norm.offset,
+      clonedMaterials,
+      leafMaterials,
     };
   }, [gltf.scene, castShadow]);
+
+  useEffect(() => {
+    return () => {
+      instance.clonedMaterials.forEach((m) => m.dispose());
+    };
+  }, [instance]);
 
   useFrame(({ clock }) => {
     if (!rootRef.current) return;
     const g = computeGardenGrowth(growthRef.current);
+    const m = computeMood(growthRef.current);
     const t = clock.getElapsedTime();
     const s = scale * (0.74 + g.treeBloom * 0.28);
     rootRef.current.scale.setScalar(s);
     rootRef.current.rotation.z = Math.sin(t * 0.52 + phase) * 0.012;
+    for (let i = 0; i < instance.leafMaterials.length; i++) {
+      instance.leafMaterials[i].color.set(m.mapleTint);
+    }
   });
 
   return (
@@ -1125,7 +1084,7 @@ export function MapleTreeGLB({
  */
 export function useButterflyAsset() {
   const gltf = useGLTF(MODEL_PATHS.butterfly);
-  return useMemo(
+  const asset = useMemo(
     () =>
       extractNormalizedSingleMesh(gltf.scene, 'span', MODEL_TARGET_HEIGHTS.butterflySpan, {
         centerY: true,
@@ -1134,6 +1093,13 @@ export function useButterflyAsset() {
       }),
     [gltf.scene],
   );
+  useEffect(() => {
+    return () => {
+      asset?.geometry.dispose();
+      asset?.material.dispose();
+    };
+  }, [asset]);
+  return asset;
 }
 
 /**
@@ -1142,7 +1108,7 @@ export function useButterflyAsset() {
  */
 export function useFlyingGullAsset() {
   const gltf = useGLTF(MODEL_PATHS.flyingGull);
-  return useMemo(
+  const asset = useMemo(
     () =>
       extractNormalizedSingleMesh(gltf.scene, 'span', MODEL_TARGET_HEIGHTS.flyingGullSpan, {
         centerY: true,
@@ -1151,5 +1117,12 @@ export function useFlyingGullAsset() {
       }),
     [gltf.scene],
   );
+  useEffect(() => {
+    return () => {
+      asset?.geometry.dispose();
+      asset?.material.dispose();
+    };
+  }, [asset]);
+  return asset;
 }
 

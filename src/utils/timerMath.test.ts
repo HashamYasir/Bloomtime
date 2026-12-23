@@ -55,7 +55,7 @@ test('sanitizeFocusPath caps steps at 3 and counts completed steps', () => {
   assert.equal(countCompletedSteps(path), 2);
 });
 
-test('deserializeSession preserves Focus Path, qualityMode, and pauses running sessions', () => {
+test('deserializeSession pauses legacy running sessions without savedAtMs', () => {
   const raw = JSON.stringify({
     version: 4,
     mode: 'focus',
@@ -73,7 +73,7 @@ test('deserializeSession preserves Focus Path, qualityMode, and pauses running s
       steps: [{ id: 'a', text: 'Sketch flow', done: true }],
     },
   });
-  const parsed = deserializeSession(raw);
+  const parsed = deserializeSession(raw, 2_000_000);
   assert.ok(parsed);
   assert.equal(parsed.version, 4);
   assert.equal(parsed.status, 'paused');
@@ -81,6 +81,46 @@ test('deserializeSession preserves Focus Path, qualityMode, and pauses running s
   assert.equal(parsed.qualityMode, 'balanced');
   assert.equal(parsed.focusPath.task, 'Finish prototype');
   assert.equal(parsed.focusPath.steps[0].done, true);
+});
+
+test('deserializeSession keeps running when gap < 10 minutes and completes if time expired', () => {
+  const savedAt = 1_000_000;
+  const raw = JSON.stringify({
+    version: 4,
+    mode: 'focus',
+    status: 'running',
+    durationMinutes: 10,
+    durationMs: 600_000,
+    elapsedMs: 120_000,
+    gardenSeed: 42,
+    completedCount: 1,
+    muted: true,
+    reducedMotion: false,
+    qualityMode: 'auto',
+    focusPath: { task: '', steps: [] },
+    savedAtMs: savedAt,
+  });
+
+  // 2-minute reload gap: keeps running and advances elapsedMs
+  const resumed = deserializeSession(raw, savedAt + 120_000);
+  assert.ok(resumed);
+  assert.equal(resumed.status, 'running');
+  assert.equal(resumed.elapsedMs, 240_000);
+  assert.equal(resumed.completedCount, 1);
+
+  // 9-minute reload gap (still < 10 min) exceeds remaining 8 min: completes and increments completedCount
+  const finished = deserializeSession(raw, savedAt + 540_000);
+  assert.ok(finished);
+  assert.equal(finished.status, 'completed');
+  assert.equal(finished.elapsedMs, 600_000);
+  assert.equal(finished.completedCount, 2);
+
+  // 12-minute reload gap (>= 10 min): restores paused at last saved elapsedMs
+  const paused = deserializeSession(raw, savedAt + 720_000);
+  assert.ok(paused);
+  assert.equal(paused.status, 'paused');
+  assert.equal(paused.elapsedMs, 120_000);
+  assert.equal(paused.completedCount, 1);
 });
 
 test('deserializeSession migrates legacy v1-v3 sessions cleanly without theme presets', () => {
