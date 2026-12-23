@@ -1,0 +1,6 @@
+{
+  "name": "Bloomtime",
+  "description": "A serene 3D focus timer and living Japanese sanctuary garden where every focused session awakens blossoms, streams, and village lights.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

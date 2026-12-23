@@ -1,0 +1,1008 @@
+import { useEffect, useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
+import * as THREE from 'three';
+import { QualityTier } from '../utils/detectSoftwareGl';
+import { JAPANESE_THEME } from '../utils/japaneseTheme';
+import { computeGardenGrowth, computePlantProgress } from '../utils/growthMath';
+import {
+  createFernFrondGeometry,
+  createFoliageCardClusterGeometry,
+  createGrassTuftGeometry,
+  createLeafGeometry,
+  createPetalGeometry,
+  createTaperedTubeGeometry,
+} from './geometries';
+import {
+  BambooCulm,
+  FernPlacement,
+  GardenLayoutV2,
+  PlantPlacement,
+  ShrubPlacement,
+  TreePlacement,
+} from './terrain';
+import { GardenTextureSet } from './textures';
+
+interface GardenFloraProps {
+  layout: GardenLayoutV2;
+  textures: GardenTextureSet;
+  growthRef: React.MutableRefObject<number>;
+  pollinationPulsesRef: React.MutableRefObject<Map<number, number>>;
+  quality: QualityTier;
+}
+
+const _dummy = new THREE.Object3D();
+const _color = new THREE.Color();
+
+interface BranchSpec {
+  pts: THREE.Vector3[];
+  r0: number;
+  r1: number;
+  flare?: number;
+}
+
+interface FoliageSpec {
+  pos: [number, number, number];
+  scale: [number, number, number];
+  rot: [number, number, number];
+  tint: string;
+}
+
+function getTreeBlueprint(species: TreePlacement['species']): {
+  branches: BranchSpec[];
+  clusters: FoliageSpec[];
+} {
+  if (species === 'pine') {
+    return {
+      branches: [
+        // Rugged wind-sculpted main trunk
+        {
+          pts: [
+            new THREE.Vector3(0, 0, 0),
+            new THREE.Vector3(0.22, 0.58, 0.08),
+            new THREE.Vector3(-0.18, 1.28, -0.06),
+            new THREE.Vector3(0.18, 1.98, 0.1),
+            new THREE.Vector3(0.06, 2.52, -0.02),
+          ],
+          r0: 0.16,
+          r1: 0.055,
+          flare: 1.9,
+        },
+        // Flared roots
+        {
+          pts: [new THREE.Vector3(0.06, 0.24, 0.06), new THREE.Vector3(0.36, 0.05, 0.28), new THREE.Vector3(0.56, -0.08, 0.42)],
+          r0: 0.075,
+          r1: 0.025,
+        },
+        {
+          pts: [new THREE.Vector3(-0.08, 0.22, -0.04), new THREE.Vector3(-0.34, 0.06, -0.22), new THREE.Vector3(-0.54, -0.08, -0.34)],
+          r0: 0.07,
+          r1: 0.022,
+        },
+        // Dramatic sweeping niwaki arms
+        {
+          pts: [new THREE.Vector3(0.04, 1.05, 0.02), new THREE.Vector3(0.68, 1.18, 0.24), new THREE.Vector3(1.18, 1.14, 0.3)],
+          r0: 0.082,
+          r1: 0.028,
+        },
+        {
+          pts: [new THREE.Vector3(-0.12, 1.48, -0.04), new THREE.Vector3(-0.68, 1.62, 0.14), new THREE.Vector3(-1.12, 1.56, 0.08)],
+          r0: 0.075,
+          r1: 0.026,
+        },
+        {
+          pts: [new THREE.Vector3(0.14, 1.92, 0.08), new THREE.Vector3(0.62, 2.08, -0.22), new THREE.Vector3(0.95, 2.05, -0.28)],
+          r0: 0.058,
+          r1: 0.02,
+        },
+        {
+          pts: [new THREE.Vector3(0.06, 2.28, -0.02), new THREE.Vector3(-0.34, 2.46, -0.2), new THREE.Vector3(-0.58, 2.42, -0.18)],
+          r0: 0.046,
+          r1: 0.018,
+        },
+      ],
+      clusters: [
+        // Flat cloud-pruned niwaki pads resting cleanly on each arm
+        { pos: [1.14, 1.24, 0.28], scale: [1.44, 0.58, 1.18], rot: [0.06, 0.4, -0.08], tint: '#E6F2E4' },
+        { pos: [0.84, 1.28, 0.18], scale: [1.08, 0.5, 0.96], rot: [0, 1.2, 0.04], tint: '#D2E4CF' },
+        { pos: [-1.06, 1.66, 0.08], scale: [1.4, 0.56, 1.15], rot: [-0.04, 2.1, 0.06], tint: '#E8F4E6' },
+        { pos: [-0.68, 1.72, 0.22], scale: [1.0, 0.46, 0.9], rot: [0.08, 0.6, 0], tint: '#D4E6D1' },
+        { pos: [0.88, 2.14, -0.24], scale: [1.22, 0.52, 1.04], rot: [0.04, -0.8, -0.06], tint: '#ECF6EA' },
+        { pos: [-0.46, 2.52, -0.14], scale: [1.08, 0.5, 0.96], rot: [0, 1.8, 0.05], tint: '#DCEBDC' },
+        { pos: [0.08, 2.66, 0.02], scale: [1.26, 0.56, 1.08], rot: [0.06, 0.2, 0], tint: '#F0F7EE' },
+        { pos: [0.32, 2.58, 0.2], scale: [0.94, 0.48, 0.88], rot: [-0.06, 2.4, 0], tint: '#D6E8D3' },
+      ],
+    };
+  }
+
+  if (species === 'maple') {
+    return {
+      branches: [
+        // Slender curving trunk
+        {
+          pts: [
+            new THREE.Vector3(0, 0, 0),
+            new THREE.Vector3(0.14, 0.72, 0.06),
+            new THREE.Vector3(0.36, 1.48, -0.05),
+            new THREE.Vector3(0.72, 2.14, 0.08),
+          ],
+          r0: 0.125,
+          r1: 0.042,
+          flare: 1.8,
+        },
+        // Flared roots
+        {
+          pts: [new THREE.Vector3(0.05, 0.22, 0.05), new THREE.Vector3(0.3, 0.04, 0.24), new THREE.Vector3(0.48, -0.07, 0.34)],
+          r0: 0.058,
+          r1: 0.018,
+        },
+        {
+          pts: [new THREE.Vector3(-0.04, 0.2, -0.05), new THREE.Vector3(-0.28, 0.05, -0.2), new THREE.Vector3(-0.46, -0.07, -0.3)],
+          r0: 0.055,
+          r1: 0.018,
+        },
+        // Tiered graceful spreading maple limbs
+        {
+          pts: [new THREE.Vector3(0.18, 0.98, 0.04), new THREE.Vector3(-0.34, 1.44, 0.22), new THREE.Vector3(-0.84, 1.72, 0.14)],
+          r0: 0.072,
+          r1: 0.022,
+        },
+        {
+          pts: [new THREE.Vector3(0.32, 1.38, -0.04), new THREE.Vector3(0.88, 1.72, 0.28), new THREE.Vector3(1.36, 1.92, 0.32)],
+          r0: 0.064,
+          r1: 0.018,
+        },
+        {
+          pts: [new THREE.Vector3(0.36, 1.56, -0.04), new THREE.Vector3(-0.08, 2.02, -0.36), new THREE.Vector3(-0.34, 2.28, -0.5)],
+          r0: 0.055,
+          r1: 0.016,
+        },
+        {
+          pts: [new THREE.Vector3(0.56, 1.88, 0.04), new THREE.Vector3(0.24, 2.38, 0.24), new THREE.Vector3(0.08, 2.6, 0.2)],
+          r0: 0.046,
+          r1: 0.014,
+        },
+      ],
+      clusters: [
+        { pos: [0.84, 2.28, 0.06], scale: [1.54, 0.82, 1.32], rot: [0.1, 0.3, -0.06], tint: '#FFF2E6' },
+        { pos: [1.36, 1.98, 0.28], scale: [1.3, 0.68, 1.12], rot: [0.06, 1.4, -0.14], tint: '#FFD9B8' },
+        { pos: [0.14, 2.62, 0.18], scale: [1.38, 0.76, 1.2], rot: [-0.05, 0.9, 0.08], tint: '#FFE7CC' },
+        { pos: [-0.36, 2.32, -0.46], scale: [1.32, 0.72, 1.14], rot: [0.08, 2.2, 0.1], tint: '#FFD4BA' },
+        { pos: [-0.82, 1.82, 0.14], scale: [1.4, 0.74, 1.22], rot: [-0.06, 1.8, 0.12], tint: '#FFDEC4' },
+        { pos: [-0.32, 1.98, 0.34], scale: [1.18, 0.64, 1.06], rot: [0.12, 0.5, 0.06], tint: '#F5C6A8' },
+        { pos: [0.52, 2.1, -0.32], scale: [1.14, 0.65, 1.05], rot: [-0.08, -0.7, -0.05], tint: '#FFE0C2' },
+        { pos: [0.96, 2.48, -0.14], scale: [1.1, 0.64, 1.0], rot: [0.04, 2.8, 0], tint: '#FFF0DC' },
+      ],
+    };
+  }
+
+  // Hero Sakura (Cherry Blossom) — gnarled leaning trunk, flared roots, multi-branch fork, airy blossom crown
+  return {
+    branches: [
+      {
+        pts: [
+          new THREE.Vector3(0, 0, 0),
+          new THREE.Vector3(0.18, 0.78, 0.08),
+          new THREE.Vector3(0.52, 1.66, -0.04),
+          new THREE.Vector3(0.92, 2.42, 0.1),
+        ],
+        r0: 0.165,
+        r1: 0.05,
+        flare: 1.95,
+      },
+      // Flared surface roots hugging the moss
+      {
+        pts: [new THREE.Vector3(0.06, 0.25, 0.08), new THREE.Vector3(0.38, 0.06, 0.32), new THREE.Vector3(0.62, -0.08, 0.48)],
+        r0: 0.075,
+        r1: 0.022,
+      },
+      {
+        pts: [new THREE.Vector3(-0.08, 0.22, -0.02), new THREE.Vector3(-0.34, 0.05, 0.18), new THREE.Vector3(-0.56, -0.08, 0.28)],
+        r0: 0.068,
+        r1: 0.02,
+      },
+      {
+        pts: [new THREE.Vector3(0.02, 0.24, -0.08), new THREE.Vector3(0.18, 0.06, -0.34), new THREE.Vector3(0.3, -0.08, -0.54)],
+        r0: 0.064,
+        r1: 0.018,
+      },
+      // Primary & secondary spreading limbs
+      {
+        pts: [new THREE.Vector3(0.24, 1.08, 0.04), new THREE.Vector3(-0.34, 1.64, 0.24), new THREE.Vector3(-0.88, 2.02, 0.18)],
+        r0: 0.086,
+        r1: 0.026,
+      },
+      {
+        pts: [new THREE.Vector3(-0.28, 1.62, 0.22), new THREE.Vector3(-0.56, 2.08, -0.26), new THREE.Vector3(-0.8, 2.34, -0.44)],
+        r0: 0.05,
+        r1: 0.016,
+      },
+      {
+        pts: [new THREE.Vector3(0.46, 1.54, -0.02), new THREE.Vector3(1.06, 1.92, 0.34), new THREE.Vector3(1.52, 2.18, 0.42)],
+        r0: 0.072,
+        r1: 0.02,
+      },
+      {
+        pts: [new THREE.Vector3(0.68, 2.0, 0.02), new THREE.Vector3(0.32, 2.58, -0.28), new THREE.Vector3(0.12, 2.86, -0.36)],
+        r0: 0.058,
+        r1: 0.018,
+      },
+      {
+        pts: [new THREE.Vector3(0.76, 2.18, 0.06), new THREE.Vector3(1.18, 2.66, -0.22), new THREE.Vector3(1.42, 2.82, -0.3)],
+        r0: 0.048,
+        r1: 0.015,
+      },
+    ],
+    clusters: [
+      { pos: [1.0, 2.62, 0.12], scale: [1.46, 1.04, 1.32], rot: [0.06, 0.35, -0.05], tint: '#FFF6F8' },
+      { pos: [0.24, 2.9, -0.26], scale: [1.34, 0.96, 1.2], rot: [-0.08, 1.2, 0.08], tint: '#FFFFFF' },
+      { pos: [1.54, 2.32, 0.36], scale: [1.22, 0.86, 1.12], rot: [0.1, 2.1, -0.1], tint: '#FCE0E8' },
+      { pos: [1.36, 2.82, -0.28], scale: [1.12, 0.82, 1.02], rot: [-0.05, 0.8, 0], tint: '#FFF0F4' },
+      { pos: [-0.88, 2.16, 0.16], scale: [1.32, 0.94, 1.2], rot: [0.08, 1.7, 0.1], tint: '#FFF3F6' },
+      { pos: [-0.72, 2.42, -0.38], scale: [1.16, 0.86, 1.06], rot: [-0.06, 2.6, 0.08], tint: '#FBE2EA' },
+      { pos: [-0.26, 2.48, 0.34], scale: [1.22, 0.88, 1.1], rot: [0.12, 0.5, 0.04], tint: '#FFF8FA' },
+      { pos: [0.64, 2.28, 0.44], scale: [1.08, 0.8, 1.0], rot: [0.04, -0.6, -0.04], tint: '#FCE4EC' },
+      { pos: [0.62, 2.88, 0.24], scale: [1.04, 0.78, 0.96], rot: [-0.04, 1.9, 0.04], tint: '#FFFFFF' },
+    ],
+  };
+}
+
+function JapaneseTree({
+  data,
+  textures,
+  clusterGeo,
+  growthRef,
+  castShadow,
+  quality,
+}: {
+  data: TreePlacement;
+  textures: GardenTextureSet;
+  clusterGeo: THREE.BufferGeometry;
+  growthRef: React.MutableRefObject<number>;
+  castShadow: boolean;
+  quality: QualityTier;
+}) {
+  const canopyRef = useRef<THREE.Group>(null);
+  const blueprint = useMemo(() => getTreeBlueprint(data.species), [data.species]);
+
+  const branchGeos = useMemo(() => {
+    const radSeg = quality === 'low' ? 6 : 8;
+    const tubSeg = quality === 'low' ? 9 : 13;
+    return blueprint.branches.map((b) =>
+      createTaperedTubeGeometry(b.pts, b.r0, b.r1, tubSeg, radSeg, b.flare ?? 1),
+    );
+  }, [blueprint, quality]);
+
+  useEffect(() => {
+    return () => {
+      branchGeos.forEach((g) => g.dispose());
+    };
+  }, [branchGeos]);
+
+  useFrame(({ clock }) => {
+    const g = computeGardenGrowth(growthRef.current);
+    const t = clock.getElapsedTime();
+    if (canopyRef.current) {
+      const s = (data.species === 'pine' ? 0.78 : 0.62) + g.treeBloom * (data.species === 'pine' ? 0.24 : 0.42);
+      canopyRef.current.scale.set(s, s, s);
+      canopyRef.current.rotation.z = Math.sin(t * 0.6 + data.x * 0.7) * 0.018;
+    }
+  });
+
+  const barkMap = data.species === 'pine' ? textures.barkPineMap : textures.barkSakuraMap;
+  const leafMap =
+    data.species === 'pine'
+      ? textures.pineNeedleMap
+      : data.species === 'maple'
+        ? textures.mapleClusterMap
+        : textures.sakuraClusterMap;
+  const barkTint = data.species === 'maple' ? '#8A7B74' : '#FFFFFF';
+  const clustersToShow =
+    quality === 'low' ? blueprint.clusters.slice(0, Math.max(6, blueprint.clusters.length - 1)) : blueprint.clusters;
+
+  return (
+    <group
+      position={[data.x, data.y - 0.06, data.z]}
+      rotation={[0, data.rotY, 0]}
+      scale={data.scale}
+    >
+      {/* Flared roots, tapered gnarled trunk, primary limbs & secondary branches */}
+      {branchGeos.map((geo, idx) => (
+        <mesh key={idx} geometry={geo} castShadow={castShadow} receiveShadow={castShadow}>
+          <meshStandardMaterial
+            map={barkMap}
+            bumpMap={textures.barkBump}
+            bumpScale={0.04}
+            color={barkTint}
+            roughness={0.92}
+          />
+        </mesh>
+      ))}
+
+      {/* Volumetric crossed alpha-cutout blossom / maple leaf / pine needle canopy */}
+      <group ref={canopyRef}>
+        {clustersToShow.map((cl, idx) => (
+          <mesh
+            key={idx}
+            geometry={clusterGeo}
+            position={cl.pos}
+            rotation={cl.rot}
+            scale={cl.scale}
+            castShadow={castShadow}
+          >
+            <meshStandardMaterial
+              map={leafMap}
+              alphaTest={0.38}
+              color={cl.tint}
+              roughness={data.species === 'pine' ? 0.86 : 0.78}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+        ))}
+      </group>
+    </group>
+  );
+}
+
+function BambooGrove({
+  culms,
+  textures,
+  growthRef,
+  castShadow,
+}: {
+  culms: BambooCulm[];
+  textures: GardenTextureSet;
+  growthRef: React.MutableRefObject<number>;
+  castShadow: boolean;
+}) {
+  const stalkRef = useRef<THREE.InstancedMesh>(null);
+  const ringRef = useRef<THREE.InstancedMesh>(null);
+  const leafRef = useRef<THREE.InstancedMesh>(null);
+
+  const ringCount = culms.length * 4;
+  const leafCount = culms.length * 3;
+
+  useEffect(() => {
+    if (stalkRef.current) {
+      culms.forEach((_, idx) => {
+        const shade = idx % 3 === 0 ? '#5D8652' : idx % 3 === 1 ? '#6B965D' : '#4E7748';
+        _color.set(shade);
+        stalkRef.current!.setColorAt(idx, _color);
+      });
+      if (stalkRef.current.instanceColor) stalkRef.current.instanceColor.needsUpdate = true;
+    }
+    if (leafRef.current) {
+      for (let i = 0; i < leafCount; i++) {
+        _color.set(i % 2 === 0 ? '#E8F2E2' : '#D4E6CC');
+        leafRef.current.setColorAt(i, _color);
+      }
+      if (leafRef.current.instanceColor) leafRef.current.instanceColor.needsUpdate = true;
+    }
+  }, [culms, leafCount]);
+
+  useFrame(({ clock }) => {
+    const t = clock.getElapsedTime();
+    const g = computeGardenGrowth(growthRef.current);
+
+    if (stalkRef.current && ringRef.current && leafRef.current) {
+      for (let i = 0; i < culms.length; i++) {
+        const c = culms[i];
+        const grow = THREE.MathUtils.clamp((g.treeBloom - c.delay * 0.48) / (1 - c.delay * 0.48), 0.34, 1);
+        const h = c.height * grow;
+        const swayX = Math.sin(t * 0.72 + c.phase + c.x * 0.4) * 0.032;
+        const swayZ = Math.cos(t * 0.62 + c.phase) * 0.022;
+        const rx = c.leanX + swayX;
+        const rz = c.leanZ + swayZ;
+
+        _dummy.position.set(c.x, c.y + h * 0.5 - 0.06, c.z);
+        _dummy.rotation.set(rx, 0, rz);
+        _dummy.scale.set(c.radius, h, c.radius);
+        _dummy.updateMatrix();
+        stalkRef.current.setMatrixAt(i, _dummy.matrix);
+
+        for (let r = 0; r < 4; r++) {
+          const frac = 0.18 + r * 0.21;
+          const ry = h * frac;
+          _dummy.position.set(
+            c.x + Math.sin(rz) * -ry,
+            c.y + ry - 0.06,
+            c.z + Math.sin(rx) * ry,
+          );
+          _dummy.rotation.set(rx, 0, rz);
+          _dummy.scale.set(c.radius * 1.28, 0.028, c.radius * 1.28);
+          _dummy.updateMatrix();
+          ringRef.current.setMatrixAt(i * 4 + r, _dummy.matrix);
+        }
+
+        // 3 graceful alpha-cutout bamboo leaf sprays along upper culm
+        for (let l = 0; l < 3; l++) {
+          const ly = h * (0.64 + l * 0.14);
+          const ls = 0.42 + grow * 0.24 - l * 0.05;
+          const side = l % 2 === 0 ? 1 : -1;
+          _dummy.position.set(
+            c.x + Math.sin(rz) * -ly + side * 0.18,
+            c.y + ly,
+            c.z + Math.sin(rx) * ly + (l === 1 ? 0.12 : -0.06),
+          );
+          _dummy.rotation.set(rx + 0.2, c.phase + l * 2.15, rz - side * 0.35);
+          _dummy.scale.set(ls, ls, ls);
+          _dummy.updateMatrix();
+          leafRef.current.setMatrixAt(i * 3 + l, _dummy.matrix);
+        }
+      }
+      stalkRef.current.instanceMatrix.needsUpdate = true;
+      ringRef.current.instanceMatrix.needsUpdate = true;
+      leafRef.current.instanceMatrix.needsUpdate = true;
+    }
+  });
+
+  if (culms.length === 0) return null;
+
+  return (
+    <group name="bamboo-groves">
+      <instancedMesh ref={stalkRef} args={[undefined, undefined, culms.length]} frustumCulled={false} castShadow={castShadow}>
+        <cylinderGeometry args={[0.88, 1.05, 1, 7]} />
+        <meshStandardMaterial color="#FFFFFF" roughness={0.58} />
+      </instancedMesh>
+      <instancedMesh ref={ringRef} args={[undefined, undefined, ringCount]} frustumCulled={false}>
+        <cylinderGeometry args={[1, 1, 1, 7]} />
+        <meshStandardMaterial color="#C2CFA2" roughness={0.72} />
+      </instancedMesh>
+      <instancedMesh ref={leafRef} args={[undefined, undefined, leafCount]} frustumCulled={false}>
+        <planeGeometry args={[1, 1]} />
+        <meshStandardMaterial
+          map={textures.bambooLeafMap}
+          alphaTest={0.36}
+          color="#FFFFFF"
+          roughness={0.76}
+          side={THREE.DoubleSide}
+        />
+      </instancedMesh>
+    </group>
+  );
+}
+
+/** Graceful arching woodland fern rosettes framing rocks, pond & bamboo */
+function FernCluster({
+  data,
+  textures,
+  frondGeo,
+  growthRef,
+}: {
+  data: FernPlacement;
+  textures: GardenTextureSet;
+  frondGeo: THREE.BufferGeometry;
+  growthRef: React.MutableRefObject<number>;
+}) {
+  const ref = useRef<THREE.Group>(null);
+  useFrame(({ clock }) => {
+    if (!ref.current) return;
+    const g = computeGardenGrowth(growthRef.current);
+    const local = THREE.MathUtils.clamp((g.shrubGrowth - data.delay * 0.45) / (1 - data.delay * 0.45), 0.25, 1);
+    const sway = Math.sin(clock.getElapsedTime() * 1.15 + data.x) * 0.03;
+    ref.current.scale.setScalar(data.scale * local);
+    ref.current.rotation.z = sway;
+  });
+
+  return (
+    <group ref={ref} position={[data.x, data.y - 0.02, data.z]} rotation={[0, data.rotY, 0]}>
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <group key={i} rotation={[0, (i / 6) * Math.PI * 2 + (i % 2) * 0.14, 0]}>
+          <mesh
+            geometry={frondGeo}
+            rotation={[i % 2 === 0 ? -0.35 : -0.58, 0, 0]}
+            scale={[1, i % 2 === 0 ? 1 : 0.85, i % 2 === 0 ? 1 : 0.88]}
+          >
+            <meshStandardMaterial
+              map={textures.fernFrondMap}
+              alphaTest={0.38}
+              color={i % 2 === 0 ? '#FFFFFF' : '#DDEBD5'}
+              roughness={0.78}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+function ShrubCluster({
+  data,
+  textures,
+  clusterGeo,
+  growthRef,
+  castShadow,
+}: {
+  data: ShrubPlacement;
+  textures: GardenTextureSet;
+  clusterGeo: THREE.BufferGeometry;
+  growthRef: React.MutableRefObject<number>;
+  castShadow: boolean;
+}) {
+  const grpRef = useRef<THREE.Group>(null);
+  const blossomRef = useRef<THREE.Group>(null);
+  const SHRUB_TINTS = ['#CFE4C6', '#E2F0DA', '#B8D6B0', '#D9ECD1'];
+  const baseCol = SHRUB_TINTS[data.colorIndex % SHRUB_TINTS.length];
+  const hiCol = SHRUB_TINTS[(data.colorIndex + 1) % SHRUB_TINTS.length];
+
+  useFrame(({ clock }) => {
+    const p = growthRef.current;
+    const raw = THREE.MathUtils.clamp(
+      (p - data.emergeStart) / (data.emergeEnd - data.emergeStart),
+      0,
+      1,
+    );
+    const s = 0.28 + raw * 0.72;
+    const t = clock.getElapsedTime();
+    if (grpRef.current) {
+      grpRef.current.scale.set(
+        s * data.scale,
+        s * data.scale * (0.96 + Math.sin(t * 0.9 + data.x) * 0.015),
+        s * data.scale,
+      );
+    }
+    if (blossomRef.current) {
+      const b = THREE.MathUtils.smoothstep(p, data.emergeStart + 0.16, data.emergeEnd + 0.1);
+      blossomRef.current.scale.setScalar(Math.max(0.001, b));
+      blossomRef.current.visible = b > 0.02;
+    }
+  });
+
+  return (
+    <group ref={grpRef} position={[data.x, data.y - 0.03, data.z]} rotation={[0, data.rotY, 0]}>
+      {/* Organic layered foliage shrub built from crossed botanical clusters */}
+      <mesh geometry={clusterGeo} position={[0, 0.22, 0]} scale={[0.92, 0.62, 0.86]} castShadow={castShadow}>
+        <meshStandardMaterial
+          map={textures.pineNeedleMap}
+          alphaTest={0.38}
+          color={baseCol}
+          roughness={0.88}
+          side={THREE.DoubleSide}
+        />
+      </mesh>
+      <mesh geometry={clusterGeo} position={[0.24, 0.18, 0.1]} rotation={[0, 1.2, 0]} scale={[0.7, 0.5, 0.68]}>
+        <meshStandardMaterial
+          map={textures.pineNeedleMap}
+          alphaTest={0.38}
+          color={hiCol}
+          roughness={0.88}
+          side={THREE.DoubleSide}
+        />
+      </mesh>
+      <mesh geometry={clusterGeo} position={[-0.22, 0.18, -0.08]} rotation={[0, 2.3, 0]} scale={[0.72, 0.52, 0.68]}>
+        <meshStandardMaterial
+          map={textures.pineNeedleMap}
+          alphaTest={0.38}
+          color={baseCol}
+          roughness={0.88}
+          side={THREE.DoubleSide}
+        />
+      </mesh>
+      {data.hasBlossoms && (
+        <group ref={blossomRef}>
+          {[
+            [0.14, 0.38, 0.16],
+            [-0.18, 0.34, 0.12],
+            [0.04, 0.44, -0.06],
+            [-0.1, 0.32, -0.2],
+            [0.24, 0.28, -0.1],
+            [-0.26, 0.26, 0.02],
+          ].map(([bx, by, bz], i) => (
+            <mesh key={i} position={[bx, by, bz]} rotation={[0.2, i * 1.1, 0]}>
+              <dodecahedronGeometry args={[0.066, 0]} />
+              <meshStandardMaterial color={data.blossomColor} roughness={0.44} />
+            </mesh>
+          ))}
+        </group>
+      )}
+    </group>
+  );
+}
+
+function GardenPlant({
+  data,
+  textures,
+  growthRef,
+  pollinationPulsesRef,
+  petalGeo,
+  leafGeo,
+  castShadow,
+}: {
+  data: PlantPlacement;
+  textures: GardenTextureSet;
+  growthRef: React.MutableRefObject<number>;
+  pollinationPulsesRef: React.MutableRefObject<Map<number, number>>;
+  petalGeo: THREE.BufferGeometry;
+  leafGeo: THREE.BufferGeometry;
+  castShadow: boolean;
+}) {
+  const rootRef = useRef<THREE.Group>(null);
+  const stemRef = useRef<THREE.Group>(null);
+  const leavesRef = useRef<THREE.Group>(null);
+  const headRef = useRef<THREE.Group>(null);
+
+  useFrame(({ clock }) => {
+    const t = clock.getElapsedTime();
+    const pg = computePlantProgress(growthRef.current, data.emergeStart, data.emergeEnd);
+
+    if (!rootRef.current) return;
+    if (pg.overall <= 0.005) {
+      rootRef.current.visible = false;
+      return;
+    }
+    rootRef.current.visible = true;
+
+    const pulseTime = pollinationPulsesRef.current.get(data.id);
+    let visitNod = 0;
+    if (pulseTime !== undefined) {
+      const age = t - pulseTime;
+      if (age >= 0 && age < 1.1) {
+        visitNod = Math.sin(age * 16) * Math.exp(-age * 3.8) * 0.22;
+      }
+    }
+
+    const sway = Math.sin(t * 1.3 + data.phase + data.x * 0.8) * (0.025 + pg.stem * 0.035);
+    rootRef.current.rotation.set(
+      data.tiltX + sway * 0.55 + visitNod,
+      data.rotY,
+      data.tiltZ + sway + visitNod * 0.7,
+    );
+
+    if (stemRef.current) {
+      const sy = Math.max(0.01, pg.stem * data.scale);
+      stemRef.current.scale.set(
+        data.scale * (0.7 + pg.stem * 0.3),
+        sy,
+        data.scale * (0.7 + pg.stem * 0.3),
+      );
+    }
+
+    if (leavesRef.current) {
+      const ls = Math.max(0.001, pg.leaves);
+      leavesRef.current.scale.setScalar(ls);
+      leavesRef.current.visible = pg.leaves > 0.02;
+    }
+
+    if (headRef.current) {
+      const bs = Math.max(0.001, pg.bloom * (1 + Math.abs(visitNod) * 0.28));
+      headRef.current.scale.setScalar(bs);
+      headRef.current.visible = pg.bloom > 0.02;
+    }
+  });
+
+  const isIris = data.kind === 'iris';
+
+  return (
+    <group ref={rootRef} position={[data.x, data.y - 0.02, data.z]}>
+      <group ref={stemRef}>
+        <mesh position={[0, data.height * 0.5, 0]} castShadow={castShadow}>
+          <cylinderGeometry args={[0.012, 0.019, data.height, 6]} />
+          <meshStandardMaterial color={isIris ? '#4B7850' : '#567D52'} roughness={0.72} />
+        </mesh>
+
+        <group ref={leavesRef} position={[0, isIris ? 0.08 : data.height * 0.22, 0]}>
+          {isIris ? (
+            <>
+              <mesh geometry={leafGeo} rotation={[-0.18, 0.2, 0]} scale={[0.28, 0.92, 0.36]}>
+                <meshStandardMaterial color="#588459" roughness={0.62} side={THREE.DoubleSide} />
+              </mesh>
+              <mesh geometry={leafGeo} rotation={[-0.22, Math.PI * 0.72, 0]} scale={[0.26, 0.85, 0.34]}>
+                <meshStandardMaterial color="#689566" roughness={0.62} side={THREE.DoubleSide} />
+              </mesh>
+              <mesh geometry={leafGeo} rotation={[-0.16, Math.PI * 1.38, 0]} scale={[0.24, 0.78, 0.32]}>
+                <meshStandardMaterial color="#4D784F" roughness={0.62} side={THREE.DoubleSide} />
+              </mesh>
+            </>
+          ) : (
+            <>
+              <mesh geometry={leafGeo} rotation={[-0.45, 0.35, 0]} scale={[0.56, 0.54, 0.56]}>
+                <meshStandardMaterial color="#6D9668" roughness={0.62} side={THREE.DoubleSide} />
+              </mesh>
+              <mesh geometry={leafGeo} rotation={[-0.48, Math.PI + 0.3, 0]} scale={[0.52, 0.5, 0.52]}>
+                <meshStandardMaterial color="#7FA876" roughness={0.62} side={THREE.DoubleSide} />
+              </mesh>
+              <mesh geometry={leafGeo} position={[0, 0.14, 0]} rotation={[-0.58, 1.8, 0]} scale={[0.42, 0.4, 0.42]}>
+                <meshStandardMaterial color="#628A5D" roughness={0.62} side={THREE.DoubleSide} />
+              </mesh>
+            </>
+          )}
+        </group>
+
+        <group
+          ref={headRef}
+          position={[0, data.height, 0]}
+          rotation={[data.kind === 'wisteria' ? 0.08 : 0.28, 0, 0]}
+        >
+          {data.kind === 'hydrangea' ? (
+            <group>
+              {[
+                [0, 0.08, 0, 0],
+                [0.075, 0.04, 0.045, 0.6],
+                [-0.075, 0.04, 0.04, 1.8],
+                [0.04, 0.035, -0.075, 2.7],
+                [-0.045, 0.038, -0.07, 4.1],
+                [0, 0.125, 0.02, 5.2],
+              ].map(([hx, hy, hz, ry], idx) => (
+                <group key={idx} position={[hx, hy, hz]} rotation={[0.3 * (idx % 2 === 0 ? 1 : -1), ry, 0]}>
+                  {[0, 1, 2, 3].map((p) => (
+                    <mesh key={p} geometry={petalGeo} rotation={[1.25, (p / 4) * Math.PI * 2, 0]} scale={[0.36, 0.32, 0.32]}>
+                      <meshStandardMaterial
+                        color={idx % 3 === 0 ? data.centerColor : data.petalColor}
+                        roughness={0.5}
+                        side={THREE.DoubleSide}
+                      />
+                    </mesh>
+                  ))}
+                </group>
+              ))}
+            </group>
+          ) : data.kind === 'wisteria' ? (
+            <group position={[0.02, -0.14, 0]}>
+              {[0, Math.PI / 2].map((ry) => (
+                <mesh key={ry} rotation={[0.14, ry, 0]}>
+                  <planeGeometry args={[0.24, 0.44]} />
+                  <meshStandardMaterial
+                    map={textures.wisteriaSprayMap}
+                    alphaTest={0.35}
+                    color="#FFFFFF"
+                    roughness={0.58}
+                    side={THREE.DoubleSide}
+                  />
+                </mesh>
+              ))}
+            </group>
+          ) : data.kind === 'iris' ? (
+            <group>
+              {[0, 1, 2].map((i) => (
+                <group key={`f-${i}`} rotation={[0, (i / 3) * Math.PI * 2, 0]}>
+                  <mesh geometry={petalGeo} rotation={[1.82, 0, 0]} scale={[0.58, 0.86, 0.56]}>
+                    <meshStandardMaterial color={data.petalColor} roughness={0.46} side={THREE.DoubleSide} />
+                  </mesh>
+                </group>
+              ))}
+              {[0, 1, 2].map((i) => (
+                <group key={`s-${i}`} rotation={[0, (i / 3) * Math.PI * 2 + Math.PI / 3, 0]}>
+                  <mesh geometry={petalGeo} rotation={[0.45, 0, 0]} scale={[0.48, 0.72, 0.48]}>
+                    <meshStandardMaterial color={data.petalColor} roughness={0.42} side={THREE.DoubleSide} />
+                  </mesh>
+                </group>
+              ))}
+              <mesh position={[0, 0.035, 0]}>
+                <sphereGeometry args={[0.048, 8, 6]} />
+                <meshStandardMaterial color={data.centerColor} roughness={0.55} />
+              </mesh>
+            </group>
+          ) : data.kind === 'peony' ? (
+            <group>
+              {Array.from({ length: 7 }, (_, i) => (
+                <group key={i} rotation={[0, (i / 7) * Math.PI * 2, 0]}>
+                  <mesh geometry={petalGeo} rotation={[1.08, 0, 0]} scale={[0.78, 0.74, 0.7]}>
+                    <meshStandardMaterial color={data.petalColor} roughness={0.44} side={THREE.DoubleSide} />
+                  </mesh>
+                </group>
+              ))}
+              {Array.from({ length: 5 }, (_, i) => (
+                <group key={`in-${i}`} rotation={[0, (i / 5) * Math.PI * 2 + 0.3, 0]}>
+                  <mesh geometry={petalGeo} rotation={[0.62, 0, 0]} scale={[0.58, 0.56, 0.54]}>
+                    <meshStandardMaterial color="#FAF0E3" roughness={0.4} side={THREE.DoubleSide} />
+                  </mesh>
+                </group>
+              ))}
+              <mesh position={[0, 0.045, 0]}>
+                <sphereGeometry args={[0.072, 10, 8]} />
+                <meshStandardMaterial color={data.centerColor} roughness={0.54} />
+              </mesh>
+            </group>
+          ) : data.kind === 'chrysanthemum' ? (
+            <group>
+              {Array.from({ length: 9 }, (_, i) => (
+                <group key={i} rotation={[0, (i / 9) * Math.PI * 2, 0]}>
+                  <mesh geometry={petalGeo} rotation={[1.45, 0, 0]} scale={[0.42, 0.82, 0.42]}>
+                    <meshStandardMaterial color={data.petalColor} roughness={0.46} side={THREE.DoubleSide} />
+                  </mesh>
+                </group>
+              ))}
+              {Array.from({ length: 6 }, (_, i) => (
+                <group key={`c-${i}`} rotation={[0, (i / 6) * Math.PI * 2 + 0.25, 0]}>
+                  <mesh geometry={petalGeo} rotation={[0.92, 0, 0]} scale={[0.38, 0.62, 0.38]}>
+                    <meshStandardMaterial color={data.petalColor} roughness={0.44} side={THREE.DoubleSide} />
+                  </mesh>
+                </group>
+              ))}
+              <mesh position={[0, 0.036, 0]}>
+                <sphereGeometry args={[0.068, 10, 8]} />
+                <meshStandardMaterial color={data.centerColor} roughness={0.58} />
+              </mesh>
+            </group>
+          ) : (
+            <group>
+              {Array.from({ length: 5 }, (_, i) => (
+                <group key={i} rotation={[0, (i / 5) * Math.PI * 2, 0]}>
+                  <mesh geometry={petalGeo} rotation={[1.18, 0, 0]} scale={[0.76, 0.68, 0.7]}>
+                    <meshStandardMaterial color={data.petalColor} roughness={0.4} side={THREE.DoubleSide} />
+                  </mesh>
+                </group>
+              ))}
+              {Array.from({ length: 5 }, (_, i) => (
+                <group key={`ci-${i}`} rotation={[0, (i / 5) * Math.PI * 2 + 0.32, 0]}>
+                  <mesh geometry={petalGeo} rotation={[0.74, 0, 0]} scale={[0.56, 0.52, 0.54]}>
+                    <meshStandardMaterial color={data.petalColor} roughness={0.38} side={THREE.DoubleSide} />
+                  </mesh>
+                </group>
+              ))}
+              <mesh position={[0, 0.045, 0]}>
+                <sphereGeometry args={[0.074, 10, 8]} />
+                <meshStandardMaterial color={data.centerColor} roughness={0.5} />
+              </mesh>
+            </group>
+          )}
+        </group>
+      </group>
+    </group>
+  );
+}
+
+/**
+ * Distributed Japanese sanctuary flora:
+ * Sculpted branching Sakura, Momiji maples, cloud-pruned Black Pines (matsu),
+ * flanking bamboo groves with cutout sprays, woodland ferns, layered shrubs,
+ * camellia/iris/peony/chrysanthemum/hydrangea/wisteria flowers, grass & florets.
+ */
+export function GardenFlora({
+  layout,
+  textures,
+  growthRef,
+  pollinationPulsesRef,
+  quality,
+}: GardenFloraProps) {
+  const grassRef = useRef<THREE.InstancedMesh>(null);
+  const floretsRef = useRef<THREE.InstancedMesh>(null);
+  const castShadow = quality !== 'low';
+
+  const geos = useMemo(() => {
+    return {
+      grassTuft: createGrassTuftGeometry(),
+      petal: createPetalGeometry(0.4, 0.28, 0.1),
+      leaf: createLeafGeometry(0.68, 0.3, 0.15),
+      floret: new THREE.DodecahedronGeometry(0.062, 0),
+      cluster: createFoliageCardClusterGeometry(1.05, 0.2, 0.86),
+      fernFrond: createFernFrondGeometry(0.62, 0.3),
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      Object.values(geos).forEach((g) => g.dispose());
+    };
+  }, [geos]);
+
+  useEffect(() => {
+    if (grassRef.current) {
+      layout.grass.forEach((g, idx) => {
+        _color.set(g.colorHex);
+        grassRef.current!.setColorAt(idx, _color);
+      });
+      if (grassRef.current.instanceColor) grassRef.current.instanceColor.needsUpdate = true;
+    }
+    if (floretsRef.current) {
+      layout.florets.forEach((f, idx) => {
+        _color.set(f.colorHex);
+        floretsRef.current!.setColorAt(idx, _color);
+      });
+      if (floretsRef.current.instanceColor) floretsRef.current.instanceColor.needsUpdate = true;
+    }
+  }, [layout]);
+
+  useFrame(({ clock }) => {
+    const t = clock.getElapsedTime();
+    const gState = computeGardenGrowth(growthRef.current);
+
+    if (grassRef.current) {
+      const list = layout.grass;
+      for (let i = 0; i < list.length; i++) {
+        const b = list[i];
+        const local = THREE.MathUtils.clamp(
+          (gState.grassGrowth - b.delay * 0.42) / (1 - b.delay * 0.42),
+          0.18,
+          1.08,
+        );
+        const sway = Math.sin(t * 1.4 + b.phase + b.x * 0.55) * (0.04 + local * 0.055);
+        _dummy.position.set(b.x, b.y - 0.02, b.z);
+        _dummy.rotation.set(b.tiltX + sway, b.rotY, sway * 0.45);
+        _dummy.scale.set(b.scaleXZ, b.scaleY * local, b.scaleXZ);
+        _dummy.updateMatrix();
+        grassRef.current.setMatrixAt(i, _dummy.matrix);
+      }
+      grassRef.current.instanceMatrix.needsUpdate = true;
+    }
+
+    if (floretsRef.current) {
+      const fls = layout.florets;
+      for (let i = 0; i < fls.length; i++) {
+        const f = fls[i];
+        const vis = THREE.MathUtils.clamp(
+          (gState.groundFlorets - f.delay * 0.55) / (1 - f.delay * 0.55),
+          0,
+          1,
+        );
+        const s = Math.max(0.0001, vis * f.scale);
+        _dummy.position.set(f.x, f.y + Math.sin(t * 1.5 + f.phase) * 0.008, f.z);
+        _dummy.rotation.set(0, f.phase, 0);
+        _dummy.scale.set(s, s * 0.65, s);
+        _dummy.updateMatrix();
+        floretsRef.current.setMatrixAt(i, _dummy.matrix);
+      }
+      floretsRef.current.instanceMatrix.needsUpdate = true;
+    }
+  });
+
+  return (
+    <group name="garden-flora">
+      <instancedMesh
+        ref={grassRef}
+        args={[geos.grassTuft, undefined, layout.grass.length]}
+        frustumCulled={false}
+        receiveShadow={castShadow}
+      >
+        <meshStandardMaterial color="#FFFFFF" roughness={0.86} side={THREE.DoubleSide} />
+      </instancedMesh>
+
+      <instancedMesh ref={floretsRef} args={[geos.floret, undefined, layout.florets.length]} frustumCulled={false}>
+        <meshStandardMaterial color="#FFFFFF" roughness={0.55} />
+      </instancedMesh>
+
+      {/* Hero sculpted Japanese trees: Sakura, Momiji Maple & Cloud-Pruned Black Pine */}
+      {layout.trees.map((tr, i) => (
+        <JapaneseTree
+          key={`tree-${i}`}
+          data={tr}
+          textures={textures}
+          clusterGeo={geos.cluster}
+          growthRef={growthRef}
+          castShadow={castShadow}
+          quality={quality}
+        />
+      ))}
+
+      {/* Flanking jade bamboo groves with alpha-cutout leaf sprays */}
+      <BambooGrove culms={layout.bamboo} textures={textures} growthRef={growthRef} castShadow={castShadow} />
+
+      {/* Woodland fern rosettes */}
+      {layout.ferns.map((fn, i) => (
+        <FernCluster
+          key={`fern-${i}`}
+          data={fn}
+          textures={textures}
+          frondGeo={geos.fernFrond}
+          growthRef={growthRef}
+        />
+      ))}
+
+      {/* Layered flowering shrubs */}
+      {layout.shrubs.map((sh, i) => (
+        <ShrubCluster
+          key={`sh-${i}`}
+          data={sh}
+          textures={textures}
+          clusterGeo={geos.cluster}
+          growthRef={growthRef}
+          castShadow={castShadow}
+        />
+      ))}
+
+      {/* Individually staggered Japanese flower plants across all beds */}
+      {layout.plants.map((pl) => (
+        <GardenPlant
+          key={`pl-${pl.id}`}
+          data={pl}
+          textures={textures}
+          growthRef={growthRef}
+          pollinationPulsesRef={pollinationPulsesRef}
+          petalGeo={geos.petal}
+          leafGeo={geos.leaf}
+          castShadow={castShadow}
+        />
+      ))}
+    </group>
+  );
+}
