@@ -2,8 +2,9 @@ import type { QualityTier } from '../utils/detectSoftwareGl';
 
 /**
  * Centralized registry of exact filenames currently inside `public/models/`.
- * All 12 active GLB assets are integrated into the Japanese garden.
- * Removed unused/mismatched assets (`House_1.glb`, `House_2.glb`, `Pine_Tree.glb`).
+ * All 14 active runtime GLB assets are integrated into the Japanese garden.
+ * `grass_opt.glb` is a blade-subsampled 25 KB / 368-tri runtime variant derived
+ * from `public/models/grass.glb` (original 538 KB / 8,540-tri file kept untouched).
  */
 export const MODEL_PATHS = {
   sakuraTree: '/models/Sakura_Tree.glb',
@@ -18,6 +19,8 @@ export const MODEL_PATHS = {
   pragoda: '/models/Pragoda.glb',
   rocks: '/models/Rocks.glb',
   stonePathway: '/models/Stone_Pathway.glb',
+  toriGate: '/models/tori_gate.glb',
+  grass: '/models/grass_opt.glb',
 } as const;
 
 export const ACTIVE_MODEL_PATHS = [
@@ -33,9 +36,14 @@ export const ACTIVE_MODEL_PATHS = [
   MODEL_PATHS.pragoda,
   MODEL_PATHS.rocks,
   MODEL_PATHS.stonePathway,
+  MODEL_PATHS.toriGate,
+  MODEL_PATHS.grass,
 ] as const;
 
 export const EXCLUDED_MODEL_PATHS = [] as const;
+
+/** Exact Y-axis PCA alignment rotation (rad) correcting tori_gate.glb's 48.24° diagonal export. */
+export const TORII_GATE_ALIGN_ROT_Y = 0.8419;
 
 /** Exact internal mesh/node names verified inside `public/models/Flowers.glb`. */
 export const FLOWER_CLUMP_NAMES = [
@@ -60,17 +68,19 @@ export const MODEL_TARGET_HEIGHTS = {
   sakuraTree: 4.0,
   mapleTree: 3.9,
   stoneLantern: 0.92,
-  pondWidth: 4.1,
-  pondDepth: 2.95,
-  pondHeight: 0.72,
+  pondWidth: 8.6,
+  pondDepth: 3.35,
+  pondHeight: 0.78,
   flowerClump: 0.36,
   flowerSingle: 0.28,
   bamboo: 3.4,
-  bridgeSpan: 3.6,
+  bridgeSpan: 4.35,
   butterflySpan: 0.2,
   flyingGullSpan: 1.0,
-  pragoda: 5.4,
+  pragoda: 5.5,
   stonePathwayHeight: 0.07,
+  toriGate: 2.38,
+  grassHeight: 0.34,
 } as const;
 
 export interface NormalizationResult {

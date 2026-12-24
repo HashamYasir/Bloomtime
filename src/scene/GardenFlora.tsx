@@ -25,10 +25,10 @@ import { GardenTextureSet } from './textures';
 import {
   InstancedBambooGLB,
   InstancedFlowersGLB,
-  MapleTreeGLB,
+  InstancedGrassClumpsGLB,
   ModelErrorBoundary,
-  SakuraTreeGLB,
 } from './ModelRegistry';
+import { HandcraftedTree } from './HandcraftedTrees';
 import { computeMood } from './mood';
 
 interface GardenFloraProps {
@@ -962,55 +962,51 @@ export function GardenFlora({
         <meshStandardMaterial ref={grassMatRef} color="#FFFFFF" roughness={0.86} side={THREE.DoubleSide} />
       </instancedMesh>
 
+      <ModelErrorBoundary fallback={null}>
+        <Suspense fallback={null}>
+          <InstancedGrassClumpsGLB
+            grass={layout.grass}
+            growthRef={growthRef}
+            quality={quality}
+            castShadow={castShadow}
+          />
+        </Suspense>
+      </ModelErrorBoundary>
+
       <instancedMesh ref={floretsRef} args={[geos.floret, undefined, layout.florets.length]} frustumCulled={false}>
         <meshStandardMaterial color="#FFFFFF" roughness={0.55} />
       </instancedMesh>
 
-      {/* Hero Japanese trees: GLB Sakura, GLB Momiji Maple (2 outer focal trees), & sculpted Black Pine */}
+      {/* Hero Japanese trees: Handcrafted twisting-trunk Sakura & Maple, plus sculpted Black Pine */}
       {layout.trees.map((tr, i) => {
-        const proceduralTree = (
-          <JapaneseTree
-            data={tr}
-            textures={textures}
-            clusterGeo={geos.cluster}
-            growthRef={growthRef}
-            castShadow={castShadow}
-            quality={quality}
-          />
+        if (tr.species === 'sakura' || tr.species === 'maple') {
+          return (
+            <HandcraftedTree
+              key={`tree-${i}`}
+              position={[tr.x, tr.y, tr.z]}
+              rotY={tr.rotY}
+              scale={tr.scale}
+              growthRef={growthRef}
+              textures={textures}
+              quality={quality}
+              castShadow={castShadow}
+              seed={101 + i * 73}
+              species={tr.species}
+            />
+          );
+        }
+        return (
+          <group key={`tree-${i}`}>
+            <JapaneseTree
+              data={tr}
+              textures={textures}
+              clusterGeo={geos.cluster}
+              growthRef={growthRef}
+              castShadow={castShadow}
+              quality={quality}
+            />
+          </group>
         );
-        if (tr.species === 'sakura') {
-          return (
-            <ModelErrorBoundary key={`tree-${i}`} fallback={proceduralTree}>
-              <Suspense fallback={proceduralTree}>
-                <SakuraTreeGLB
-                  position={[tr.x, tr.y, tr.z]}
-                  rotY={tr.rotY}
-                  scale={tr.scale}
-                  growthRef={growthRef}
-                  castShadow={castShadow}
-                  phase={tr.x * 0.7 + i * 1.1}
-                />
-              </Suspense>
-            </ModelErrorBoundary>
-          );
-        }
-        if (tr.species === 'maple') {
-          return (
-            <ModelErrorBoundary key={`tree-${i}`} fallback={proceduralTree}>
-              <Suspense fallback={proceduralTree}>
-                <MapleTreeGLB
-                  position={[tr.x, tr.y, tr.z]}
-                  rotY={tr.rotY}
-                  scale={tr.scale}
-                  growthRef={growthRef}
-                  castShadow={castShadow}
-                  phase={tr.x * 0.6 + i * 1.3}
-                />
-              </Suspense>
-            </ModelErrorBoundary>
-          );
-        }
-        return <group key={`tree-${i}`}>{proceduralTree}</group>;
       })}
 
       {/* Flanking jade bamboo groves (Instanced Bamboo.glb + procedural fallback) */}

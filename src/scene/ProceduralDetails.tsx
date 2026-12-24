@@ -230,32 +230,29 @@ export function ProceduralDetails({
     const rng = createSeededRng(202604);
     const scaleMult = quality === 'low' ? 0.72 : 1.0;
 
-    // 1. Moss-capped boulders framing slopes, pagoda base, pond rim & hero trees (NOT random lawn)
+    // 1. Moss-capped boulders framing slopes, pagoda base, wide lake rim & hero trees
     const boulderAnchors: [number, number, number, number, number][] = [
-      // Pagoda terrace shoulder accents
-      [-6.8, -8.8, 0.68, 0.42, 0.54],
-      [-2.3, -9.6, 0.52, 0.34, 0.44],
-      // East Cottage hillside base
-      [4.2, -7.2, 0.48, 0.3, 0.42],
-      [7.4, -7.8, 0.62, 0.38, 0.5],
-      // Pond outer mossy rock pockets (north-west, north-east, east)
-      [0.35, -3.95, 0.46, 0.34, 0.4],
-      [3.9, -3.72, 0.56, 0.38, 0.44],
-      [4.45, -2.6, 0.42, 0.28, 0.38],
-      [4.28, -1.68, 0.34, 0.24, 0.3],
-      // Framing West Sakura & Wisteria shoulder
-      [-5.1, -3.7, 0.48, 0.32, 0.42],
-      [-6.5, -4.6, 0.58, 0.38, 0.5],
-      [-5.05, 0.35, 0.42, 0.26, 0.36],
-      // Framing East Sakura & Maple shoulder
-      [6.15, -2.8, 0.54, 0.36, 0.46],
-      [6.8, -4.6, 0.48, 0.32, 0.42],
-      // Outer path-entry low accent boulders
-      [-3.9, 2.35, 0.36, 0.22, 0.3],
-      [5.4, 1.15, 0.38, 0.24, 0.32],
+      // Pagoda right-hill terrace accents
+      [4.5, -8.4, 0.64, 0.38, 0.52],
+      [7.6, -8.8, 0.62, 0.38, 0.48],
+      // Tea shop & cottage hillside base
+      [-4.9, -6.9, 0.52, 0.32, 0.42],
+      [-6.8, -7.8, 0.58, 0.36, 0.46],
+      // Wide lake outer mossy rock pockets (left, back, right)
+      [-3.9, 0.1, 0.48, 0.32, 0.42],
+      [-2.2, -1.05, 0.44, 0.28, 0.38],
+      [3.1, -0.85, 0.52, 0.34, 0.44],
+      [4.75, 0.35, 0.46, 0.3, 0.38],
+      [4.35, 1.35, 0.38, 0.24, 0.32],
+      // Framing Hero Sakura left & Wisteria right
+      [-6.2, -0.35, 0.56, 0.34, 0.46],
+      [-5.1, 1.25, 0.44, 0.28, 0.36],
+      [7.3, -1.35, 0.52, 0.32, 0.42],
+      // Framing Maple slope
+      [8.2, -5.2, 0.56, 0.36, 0.46],
       // Distant background hill outcrops
-      [-10.2, -10.8, 0.95, 0.55, 0.78],
-      [10.4, -9.8, 0.88, 0.52, 0.74],
+      [-10.8, -10.8, 0.96, 0.56, 0.78],
+      [10.8, -9.8, 0.92, 0.52, 0.74],
     ];
     const boulders = boulderAnchors.map(([x, z, sx, sy, sz], i) => ({
       x,
@@ -290,29 +287,28 @@ export function ProceduralDetails({
         });
       }
     };
-    addMossCluster(HERO_TREE_ANCHORS[0].x, HERO_TREE_ANCHORS[0].z, 5, 0.72, 0.56); // East Sakura roots
-    addMossCluster(HERO_TREE_ANCHORS[1].x, HERO_TREE_ANCHORS[1].z, 5, 0.78, 0.58); // West Sakura roots
-    addMossCluster(HERO_TREE_ANCHORS[2].x, HERO_TREE_ANCHORS[2].z, 5, 0.85, 0.62); // Maple roots
-    addMossCluster(TORII_ANCHOR.x - 0.82, TORII_ANCHOR.z, 2, 0.36, 0.34); // Torii left post
-    addMossCluster(TORII_ANCHOR.x + 0.82, TORII_ANCHOR.z, 2, 0.36, 0.34); // Torii right post
+    HERO_TREE_ANCHORS.forEach((tr) => addMossCluster(tr.x, tr.z, 5, 0.8, 0.58));
+    addMossCluster(TORII_ANCHOR.x - 0.85, TORII_ANCHOR.z, 2, 0.36, 0.34);
+    addMossCluster(TORII_ANCHOR.x + 0.85, TORII_ANCHOR.z, 2, 0.36, 0.34);
     addMossCluster(WISTERIA_ANCHOR.x - 0.85, WISTERIA_ANCHOR.z, 2, 0.42, 0.38);
     addMossCluster(WISTERIA_ANCHOR.x + 0.85, WISTERIA_ANCHOR.z, 2, 0.42, 0.38);
-    addMossCluster(-3.2, 1.5, 4, 0.95, 0.46); // West bed moss edge
-    addMossCluster(4.9, 0.8, 4, 0.9, 0.46); // East bed moss edge
+    addMossCluster(-4.8, 2.35, 4, 0.95, 0.46);
+    addMossCluster(5.4, 1.95, 4, 0.9, 0.46);
     LANTERN_SPOTS.forEach((ls) => {
       addMossCluster(ls.x, ls.z, 2, 0.34, 0.3);
     });
 
-    // 3. Pond shoreline swaying water reeds (open southern reflection rim preserved!)
-    const reedAngles = [-2.68, -2.42, -2.14, -1.62, -1.32, -1.04, -0.78, -0.52, -0.22, 0.08, 0.32];
+    // 3. Lake shoreline swaying water reeds (keeping bridge corridor & south reflection open!)
+    const reedAngles = [-2.9, -2.55, -2.22, -1.92, -1.05, -0.72, -0.38, -0.05, 0.28, 0.62, 2.48, 2.82];
     const reeds = reedAngles.map((ang, i) => {
-      const rx = POND_CENTER[0] + Math.cos(ang) * (POND_RX - 0.04 + (i % 2) * 0.14);
-      const rz = POND_CENTER[1] + Math.sin(ang) * (POND_RZ - 0.02 + (i % 3) * 0.08);
+      const warp = 1 + Math.sin(ang * 3 + 0.6) * 0.06 + Math.cos(ang * 5 - 1.1) * 0.03;
+      const rx = POND_CENTER[0] + Math.cos(ang) * (POND_RX * warp - 0.08 + (i % 2) * 0.14);
+      const rz = POND_CENTER[1] + Math.sin(ang) * (POND_RZ * warp - 0.04 + (i % 3) * 0.08);
       return {
         x: rx,
         y: groundHeightAt(rx, rz) - 0.04,
         z: rz,
-        scale: 0.72 + rng() * 0.56,
+        scale: 0.76 + rng() * 0.56,
         rotY: rng() * Math.PI * 2,
         phase: rng() * Math.PI * 2,
         hasCattail: i % 2 === 0,
@@ -323,14 +319,15 @@ export function ProceduralDetails({
     // 4. Tiny floating duckweed / miniature pond leaves tucked inside quiet reed pockets
     const duckweed: { x: number; z: number; s: number; rotY: number; col: string }[] = [];
     const pondBaseY = groundHeightAt(POND_CENTER[0], POND_CENTER[1]);
-    const pondSurfaceY = pondBaseY + 0.365;
-    for (let i = 0; i < Math.round(28 * scaleMult); i++) {
-      const ang = -2.75 + rng() * 3.15; // west / north / east shoreline pockets
+    const pondSurfaceY = pondBaseY + 0.44;
+    for (let i = 0; i < Math.round(32 * scaleMult); i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const ang = side < 0 ? Math.PI + (rng() - 0.5) * 1.45 : (rng() - 0.5) * 1.45;
       const rFrac = 0.68 + rng() * 0.24;
       duckweed.push({
         x: POND_CENTER[0] + Math.cos(ang) * POND_RX * rFrac,
         z: POND_CENTER[1] + Math.sin(ang) * POND_RZ * rFrac,
-        s: 0.52 + rng() * 0.78,
+        s: 0.55 + rng() * 0.78,
         rotY: rng() * Math.PI * 2,
         col: i % 3 === 0 ? '#689358' : i % 3 === 1 ? '#79A462' : '#537C4B',
       });
@@ -343,10 +340,9 @@ export function ProceduralDetails({
       const count = 3;
       for (let i = 0; i < count; i++) {
         const a = rng() * Math.PI * 2;
-        const dist = Math.max(st.rx, st.rz) + 0.14 + rng() * 0.26;
+        const dist = Math.max(st.rx, st.rz) + 0.14 + rng() * 0.28;
         const px = st.x + Math.cos(a) * dist;
         const pz = st.z + Math.sin(a) * dist;
-        if (isInsidePond(px, pz, 0.05)) continue;
         pebbles.push({
           x: px,
           y: groundHeightAt(px, pz) - 0.015,
@@ -359,17 +355,18 @@ export function ProceduralDetails({
         });
       }
     }
-    // Additional shoreline pebbles along pond edge
-    for (let i = 0; i < Math.round(18 * scaleMult); i++) {
+    // Additional dry-lakebed river pebbles visible at dawn before water arrives
+    for (let i = 0; i < Math.round(36 * scaleMult); i++) {
       const ang = rng() * Math.PI * 2;
-      const px = POND_CENTER[0] + Math.cos(ang) * (POND_RX + 0.06 + rng() * 0.34);
-      const pz = POND_CENTER[1] + Math.sin(ang) * (POND_RZ + 0.06 + rng() * 0.26);
+      const rad = i < 16 ? 0.2 + rng() * 0.68 : 0.96 + rng() * 0.14;
+      const px = POND_CENTER[0] + Math.cos(ang) * POND_RX * rad;
+      const pz = POND_CENTER[1] + Math.sin(ang) * POND_RZ * rad;
       pebbles.push({
         x: px,
-        y: groundHeightAt(px, pz) - 0.015,
+        y: groundHeightAt(px, pz) - 0.012,
         z: pz,
-        sx: 0.7 + rng() * 0.9,
-        sy: 0.35 + rng() * 0.3,
+        sx: 0.75 + rng() * 0.95,
+        sy: 0.35 + rng() * 0.28,
         sz: 0.65 + rng() * 0.85,
         rotY: rng() * Math.PI * 2,
         col: pebCols[Math.floor(rng() * pebCols.length)],
@@ -397,14 +394,14 @@ export function ProceduralDetails({
         });
       }
     };
-    addTallCluster(-8.7, -2.0, 6, 1.3, 1.05); // West bamboo fringe
-    addTallCluster(-8.8, -8.4, 5, 1.4, 1.15); // Far-west hill fringe
-    addTallCluster(8.9, -2.8, 6, 1.3, 1.05); // East bamboo fringe
-    addTallCluster(7.8, -5.8, 5, 1.5, 1.02); // Maple slope base
-    addTallCluster(-6.4, -7.8, 5, 1.6, 1.0); // Pagoda slope shoulder
-    addTallCluster(4.5, -7.0, 4, 1.2, 0.94); // East cottage base
-    addTallCluster(-5.1, -0.4, 4, 1.1, 0.85); // Wisteria edge
-    addTallCluster(5.1, 1.0, 4, 1.2, 0.84); // Foreground right frame
+    addTallCluster(-9.6, -1.6, 6, 1.3, 1.05);
+    addTallCluster(-10.2, -8.4, 5, 1.4, 1.15);
+    addTallCluster(9.6, -1.2, 6, 1.3, 1.05);
+    addTallCluster(8.6, -4.4, 5, 1.5, 1.02);
+    addTallCluster(6.2, -8.4, 5, 1.6, 1.0);
+    addTallCluster(-3.8, -6.4, 4, 1.2, 0.94);
+    addTallCluster(6.8, -0.8, 4, 1.1, 0.85);
+    addTallCluster(-5.4, 2.2, 4, 1.2, 0.84);
 
     // 7. Compact dwarf sasa groundcover rosettes clustering softly beneath trees & boulders
     const sasa: { x: number; y: number; z: number; s: number; rotY: number; col: string }[] = [];

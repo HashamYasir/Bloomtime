@@ -63,3 +63,38 @@ test('camera framing returns valid finite bounds across all 6 target viewports',
     assert.ok(cam.position[2] > 12, `camera too close for ${w}x${h}: z=${cam.position[2]}`);
   }
 });
+
+test('pagoda roof tip projects inside top frame margin on desktop and portrait phone', () => {
+  for (const [w, h] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    const cam = computeCameraFraming(w, h);
+    const tip = [PAGODA_ANCHOR.x, 6.4, PAGODA_ANCHOR.z];
+    const f = [
+      cam.target[0] - cam.position[0],
+      cam.target[1] - cam.position[1],
+      cam.target[2] - cam.position[2],
+    ];
+    const fLen = Math.hypot(...f);
+    const fwd = f.map((v) => v / fLen);
+    const rRaw = [fwd[1] * 0 - fwd[2] * 1, fwd[2] * 0 - fwd[0] * 0, fwd[0] * 1 - fwd[1] * 0];
+    const rLen = Math.hypot(...rRaw);
+    const right = rRaw.map((v) => v / rLen);
+    const up = [
+      right[1] * fwd[2] - right[2] * fwd[1],
+      right[2] * fwd[0] - right[0] * fwd[2],
+      right[0] * fwd[1] - right[1] * fwd[0],
+    ];
+    const d = [tip[0] - cam.position[0], tip[1] - cam.position[1], tip[2] - cam.position[2]];
+    const zCam = d[0] * fwd[0] + d[1] * fwd[1] + d[2] * fwd[2];
+    const yCam = d[0] * up[0] + d[1] * up[1] + d[2] * up[2];
+    const xCam = d[0] * right[0] + d[1] * right[1] + d[2] * right[2];
+    const tanV = Math.tan(((cam.fov * Math.PI) / 180) * 0.5);
+    const tanH = tanV * (w / h);
+    const ndcY = yCam / (zCam * tanV);
+    const ndcX = xCam / (zCam * tanH);
+    assert.ok(ndcY < 0.94 && ndcY > -0.2, `pagoda tip ndcY out of bounds on ${w}x${h}: ${ndcY.toFixed(3)}`);
+    assert.ok(Math.abs(ndcX) < 0.92, `pagoda tip ndcX out of bounds on ${w}x${h}: ${ndcX.toFixed(3)}`);
+  }
+});

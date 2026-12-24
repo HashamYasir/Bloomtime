@@ -19,17 +19,35 @@ import {
   BridgeGLB,
   ModelErrorBoundary,
   PragodaGLB,
+  ToriiGateGLB,
   useNormalizedStoneLantern,
 } from './ModelRegistry';
 import { getBridgeEndpoints } from './layout';
 import { LIGHTING_CONFIG } from './lightingConfig';
-import { computeMood } from './mood';
+import { computeBreakMood, computeMood } from './mood';
+
+function createLanternGlowTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, 'rgba(255, 224, 152, 0.95)');
+  grad.addColorStop(0.28, 'rgba(255, 174, 72, 0.52)');
+  grad.addColorStop(0.62, 'rgba(255, 140, 40, 0.14)');
+  grad.addColorStop(1, 'rgba(255, 120, 20, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
 function GlbStoneLanterns({
   lanternMatsRef,
   lanternHalosRef,
   lanternsLitByTask,
-  glowCol,
   castShadow,
 }: {
   lanternMatsRef: React.MutableRefObject<(THREE.MeshStandardMaterial | null)[]>;
@@ -39,6 +57,8 @@ function GlbStoneLanterns({
   castShadow: boolean;
 }) {
   const { stoneGeo, fireboxGeo, glassGeo } = useNormalizedStoneLantern();
+  const glowTex = useMemo(() => createLanternGlowTexture(), []);
+  useEffect(() => () => glowTex.dispose(), [glowTex]);
 
   return (
     <group name="stone-lanterns-glb">
@@ -62,10 +82,10 @@ function GlbStoneLanterns({
                   ref={(el) => {
                     lanternMatsRef.current[idx] = el;
                   }}
-                  color="#F9E5B2"
-                  emissive={glowCol}
-                  emissiveIntensity={0.28}
-                  roughness={0.44}
+                  color="#FFE09C"
+                  emissive="#FF9420"
+                  emissiveIntensity={0.48}
+                  roughness={0.32}
                   metalness={0}
                 />
               </mesh>
@@ -73,30 +93,45 @@ function GlbStoneLanterns({
             {glassGeo && (
               <mesh geometry={glassGeo}>
                 <meshStandardMaterial
-                  color="#E8F0EE"
+                  color="#FFF2D6"
                   transparent
-                  opacity={0.22}
+                  opacity={0.28}
                   roughness={0.2}
                   depthWrite={false}
                   side={THREE.DoubleSide}
                 />
               </mesh>
             )}
-            <mesh
+            <group
               ref={(el) => {
-                lanternHalosRef.current[idx] = el;
+                lanternHalosRef.current[idx] = el as unknown as THREE.Mesh;
               }}
-              position={[0, 0.58, 0]}
               visible={false}
             >
-              <sphereGeometry args={[0.22, 10, 8]} />
-              <meshBasicMaterial
-                color={l.isReward && lanternsLitByTask ? '#FFD466' : glowCol}
-                transparent
-                opacity={l.isReward && lanternsLitByTask ? 0.28 : 0.16}
-                depthWrite={false}
-              />
-            </mesh>
+              {/* Soft feathered amber firebox halo billboard */}
+              <sprite position={[0, 0.58, 0]} scale={[1.05, 1.05, 1]}>
+                <spriteMaterial
+                  map={glowTex}
+                  color={l.isReward && lanternsLitByTask ? '#FFD870' : '#FFB856'}
+                  transparent
+                  opacity={l.isReward && lanternsLitByTask ? 0.95 : 0.72}
+                  blending={THREE.AdditiveBlending}
+                  depthWrite={false}
+                />
+              </sprite>
+              {/* Soft feathered amber ground light pool beneath the lantern */}
+              <mesh position={[0, 0.058, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                <planeGeometry args={[1.9, 1.9]} />
+                <meshBasicMaterial
+                  map={glowTex}
+                  color="#FFA83E"
+                  transparent
+                  opacity={l.isReward && lanternsLitByTask ? 0.65 : 0.42}
+                  blending={THREE.AdditiveBlending}
+                  depthWrite={false}
+                />
+              </mesh>
+            </group>
           </group>
         );
       })}
@@ -110,6 +145,7 @@ interface JapaneseVillageProps {
   completedSteps: number;
   reducedMotion: boolean;
   castShadow: boolean;
+  isBreakMode?: boolean;
 }
 
 const VILLAGER_DATA = [
@@ -179,6 +215,7 @@ export function JapaneseVillage({
   completedSteps,
   reducedMotion,
   castShadow,
+  isBreakMode = false,
 }: JapaneseVillageProps) {
   const windowMatsRef = useRef<(THREE.MeshStandardMaterial | null)[]>([]);
   const lanternMatsRef = useRef<(THREE.MeshStandardMaterial | null)[]>([]);
@@ -219,7 +256,7 @@ export function JapaneseVillage({
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
     const g = computeGardenGrowth(growthRef.current);
-    const m = computeMood(growthRef.current);
+    const m = isBreakMode ? computeBreakMood() : computeMood(growthRef.current);
 
     windowMatsRef.current.forEach((mat) => {
       if (!mat) return;
@@ -398,46 +435,58 @@ export function JapaneseVillage({
         );
       })()}
 
-      {/* 2. Vermilion Torii Gate with sweeping curved kasagi lintel */}
-      <group
-        name="torii-gate"
-        position={[TORII_ANCHOR.x, toriiY - 0.08, TORII_ANCHOR.z]}
-        rotation={[0, TORII_ANCHOR.rotY, 0]}
-      >
-        {[-0.82, 0.82].map((px, i) => (
-          <group key={i} position={[px, 0, 0]}>
-            <mesh position={[0, 0.15, 0]} castShadow={castShadow}>
-              <cylinderGeometry args={[0.155, 0.19, 0.3, 10]} />
-              <meshStandardMaterial map={textures.stoneMap} color="#585B56" roughness={0.9} />
+      {/* 2. Vermilion Torii Gate (tori_gate.glb aligned + procedural fallback) */}
+      {(() => {
+        const proceduralTorii = (
+          <group
+            name="torii-gate-fallback"
+            position={[TORII_ANCHOR.x, toriiY - 0.08, TORII_ANCHOR.z]}
+            rotation={[0, TORII_ANCHOR.rotY, 0]}
+          >
+            {[-0.82, 0.82].map((px, i) => (
+              <group key={i} position={[px, 0, 0]}>
+                <mesh position={[0, 0.15, 0]} castShadow={castShadow}>
+                  <cylinderGeometry args={[0.155, 0.19, 0.3, 10]} />
+                  <meshStandardMaterial map={textures.stoneMap} color="#585B56" roughness={0.9} />
+                </mesh>
+                <mesh position={[0, 1.06, 0]} castShadow={castShadow}>
+                  <cylinderGeometry args={[0.092, 0.118, 1.88, 10]} />
+                  <meshStandardMaterial color="#C04332" roughness={0.68} />
+                </mesh>
+              </group>
+            ))}
+            <mesh position={[0, 1.56, 0]} castShadow={castShadow}>
+              <boxGeometry args={[2.26, 0.12, 0.12]} />
+              <meshStandardMaterial color="#C04332" roughness={0.68} />
             </mesh>
-            <mesh position={[0, 1.06, 0]} castShadow={castShadow}>
-              <cylinderGeometry args={[0.092, 0.118, 1.88, 10]} />
-              <meshStandardMaterial color="#C04332" roughness={0.64} />
+            <mesh position={[0, 1.78, 0.04]}>
+              <boxGeometry args={[0.26, 0.36, 0.06]} />
+              <meshStandardMaterial color="#C8A256" metalness={0.45} roughness={0.42} />
+            </mesh>
+            <mesh position={[0, 1.78, 0.058]}>
+              <boxGeometry args={[0.2, 0.3, 0.04]} />
+              <meshStandardMaterial color="#252320" roughness={0.74} />
+            </mesh>
+            <mesh geometry={geos.kasagiMain} position={[0, 1.98, 0]} castShadow={castShadow}>
+              <meshStandardMaterial color="#B83E2F" roughness={0.68} />
+            </mesh>
+            <mesh geometry={geos.kasagiCap} position={[0, 2.08, 0]}>
+              <meshStandardMaterial color="#2F3438" roughness={0.78} />
             </mesh>
           </group>
-        ))}
-        {/* Lower crossbeam (nuki) with dark wooden wedges */}
-        <mesh position={[0, 1.56, 0]} castShadow={castShadow}>
-          <boxGeometry args={[2.26, 0.12, 0.12]} />
-          <meshStandardMaterial color="#C04332" roughness={0.64} />
-        </mesh>
-        {/* Center name plaque with subtle gold rim */}
-        <mesh position={[0, 1.78, 0.04]}>
-          <boxGeometry args={[0.26, 0.36, 0.06]} />
-          <meshStandardMaterial color="#C8A256" metalness={0.45} roughness={0.42} />
-        </mesh>
-        <mesh position={[0, 1.78, 0.058]}>
-          <boxGeometry args={[0.2, 0.3, 0.04]} />
-          <meshStandardMaterial color="#252320" roughness={0.74} />
-        </mesh>
-        {/* Sweeping curved upper lintel (kasagi) + dark copper cap */}
-        <mesh geometry={geos.kasagiMain} position={[0, 1.98, 0]} castShadow={castShadow}>
-          <meshStandardMaterial color="#B83E2F" roughness={0.64} />
-        </mesh>
-        <mesh geometry={geos.kasagiCap} position={[0, 2.08, 0]}>
-          <meshStandardMaterial color="#34383C" roughness={0.76} />
-        </mesh>
-      </group>
+        );
+        return (
+          <ModelErrorBoundary fallback={proceduralTorii}>
+            <Suspense fallback={proceduralTorii}>
+              <ToriiGateGLB
+                position={[TORII_ANCHOR.x, toriiY, TORII_ANCHOR.z]}
+                rotY={TORII_ANCHOR.rotY}
+                castShadow={castShadow}
+              />
+            </Suspense>
+          </ModelErrorBoundary>
+        );
+      })()}
 
       {/* 3. Arched Japanese Bridge (Bridge.glb + procedural fallback) */}
       {(() => {

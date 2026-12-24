@@ -56,11 +56,12 @@ export function GardenEvents({
     m50: growthRef.current >= 0.5,
     m75: growthRef.current >= 0.75,
   });
-  const finalePulseRef = useRef<{ p0: boolean; p1: boolean; p2: boolean; p3: boolean; burst: boolean }>({
+  const finalePulseRef = useRef<{ p0: boolean; p1: boolean; p2: boolean; p3: boolean; p4: boolean; burst: boolean }>({
     p0: false,
     p1: false,
     p2: false,
     p3: false,
+    p4: false,
     burst: false,
   });
 
@@ -237,21 +238,21 @@ export function GardenEvents({
 
     prevProgressRef.current = p;
 
-    // 6.5s completion finale choreography
+    // 10s completion finale choreography (all 5 route lanterns ripple toward the pagoda)
     const ft = finaleTimeRef.current;
     if (ft <= 0) {
-      finalePulseRef.current = { p0: false, p1: false, p2: false, p3: false, burst: false };
+      finalePulseRef.current = { p0: false, p1: false, p2: false, p3: false, p4: false, burst: false };
     } else {
       if (!finalePulseRef.current.burst) {
         finalePulseRef.current.burst = true;
-        if (!reducedMotion) spawnSakuraBurst(92, 5.4, 1.15);
+        if (!reducedMotion) spawnSakuraBurst(96, 6.8, 1.18);
         spawnRipple(
           POND_CENTER[0],
           groundHeightAt(POND_CENTER[0], POND_CENTER[1]) + 0.18,
           POND_CENTER[1],
           '#FFE6AE',
-          3.4,
-          4.0,
+          3.6,
+          4.6,
         );
       }
       const thresholds: [number, keyof typeof finalePulseRef.current, number][] = [
@@ -259,6 +260,7 @@ export function GardenEvents({
         [1.1, 'p1', 1],
         [1.8, 'p2', 2],
         [2.5, 'p3', 3],
+        [3.2, 'p4', 4],
       ];
       for (const [sec, key, idx] of thresholds) {
         if (ft >= sec && !finalePulseRef.current[key]) {

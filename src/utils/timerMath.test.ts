@@ -75,12 +75,14 @@ test('deserializeSession pauses legacy running sessions without savedAtMs', () =
   });
   const parsed = deserializeSession(raw, 2_000_000);
   assert.ok(parsed);
-  assert.equal(parsed.version, 4);
+  assert.equal(parsed.version, 5);
   assert.equal(parsed.status, 'paused');
   assert.equal(parsed.elapsedMs, 300_000);
   assert.equal(parsed.qualityMode, 'balanced');
   assert.equal(parsed.focusPath.task, 'Finish prototype');
   assert.equal(parsed.focusPath.steps[0].done, true);
+  assert.equal(parsed.breakDurationMinutes, 5);
+  assert.equal(parsed.notificationsEnabled, false);
 });
 
 test('deserializeSession keeps running when gap < 10 minutes and completes if time expired', () => {
@@ -139,7 +141,36 @@ test('deserializeSession migrates legacy v1-v3 sessions cleanly without theme pr
   });
   const parsed = deserializeSession(raw);
   assert.ok(parsed);
-  assert.equal(parsed.version, 4);
+  assert.equal(parsed.version, 5);
   assert.equal(parsed.qualityMode, 'auto');
   assert.deepEqual(parsed.focusPath, { task: '', steps: [] });
+  assert.ok(parsed.weather === 'clear' || parsed.weather === 'rain' || parsed.weather === 'snow');
+  assert.equal(parsed.breakDurationMinutes, 5);
+  assert.equal(parsed.notificationsEnabled, false);
+});
+
+test('deserializeSession preserves valid v5 weather, break duration, and notifications', () => {
+  const raw = JSON.stringify({
+    version: 5,
+    mode: 'break',
+    status: 'paused',
+    durationMinutes: 10,
+    durationMs: 600_000,
+    elapsedMs: 60_000,
+    gardenSeed: 314,
+    completedCount: 3,
+    muted: false,
+    reducedMotion: false,
+    qualityMode: 'high',
+    focusPath: { task: 'Read', steps: [] },
+    weather: 'snow',
+    breakDurationMinutes: 10,
+    notificationsEnabled: true,
+  });
+  const parsed = deserializeSession(raw);
+  assert.ok(parsed);
+  assert.equal(parsed.version, 5);
+  assert.equal(parsed.weather, 'snow');
+  assert.equal(parsed.breakDurationMinutes, 10);
+  assert.equal(parsed.notificationsEnabled, true);
 });

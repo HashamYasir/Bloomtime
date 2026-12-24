@@ -145,9 +145,9 @@ export function MistRibbons({
 
   const ribbons = useMemo(
     () => [
-      { baseX: -1.5, y: 0.85, z: -6.8, w: 22, h: 3.1, speed: 0.14, phase: 0.2 },
-      { baseX: 2.2, y: 1.35, z: -11.4, w: 28, h: 4.2, speed: 0.1, phase: 2.1 },
-      { baseX: -3.2, y: 2.0, z: -15.6, w: 34, h: 5.0, speed: 0.07, phase: 4.4 },
+      { baseX: -2.0, y: 2.35, z: -13.4, w: 30, h: 3.4, speed: 0.12, phase: 0.2 },
+      { baseX: 2.8, y: 3.1, z: -17.2, w: 36, h: 4.4, speed: 0.09, phase: 2.1 },
+      { baseX: -3.5, y: 3.85, z: -21.8, w: 44, h: 5.2, speed: 0.06, phase: 4.4 },
     ],
     [],
   );
@@ -162,10 +162,10 @@ export function MistRibbons({
       const mesh = meshRefs.current[i];
       const mat = matRefs.current[i];
       if (mesh) {
-        mesh.position.x = r.baseX + Math.sin(t * r.speed + r.phase) * 2.2;
+        mesh.position.x = r.baseX + Math.sin(t * r.speed + r.phase) * 2.4;
       }
       if (mat) {
-        mat.opacity = m.mistRibbonOpacity * (i === 0 ? 0.85 : i === 1 ? 1.0 : 0.72);
+        mat.opacity = m.mistRibbonOpacity * (i === 0 ? 0.42 : i === 1 ? 0.56 : 0.48);
         mat.color.set(m.fogColor);
       }
     }

@@ -31,45 +31,47 @@ export function easeInOutSine(t: number): number {
 
 export interface GardenGrowthState {
   progress: number;
-  /** Terrain shift from quiet dry ground (0) to lush emerald moss & meadow (1) */
+  /** Moss & meadow lushness spreading outward (15–62%) */
   terrainLushness: number;
-  /** Immediate grass lushness: inviting at 0% (0.28), rises swiftly in first seconds */
+  /** Grass height rising from faded dawn blades to lush tufts (10–62%) */
   grassGrowth: number;
-  /** Early pioneer shoots emerging across valley beds 0–16% */
+  /** Early pioneer shoots emerging along banks (0–18%) */
   earlyShoots: number;
-  /** Groundcover moss florets, fallen petals & tiny blooms 8–94% */
+  /** Groundcover florets & fallen petals (22–92%) */
   groundFlorets: number;
-  /** Framing shrubs & ferns swelling smoothly 4–75% */
+  /** Shrubs & ferns swelling softly (22–72%) */
   shrubGrowth: number;
-  /** Sakura, maple, wisteria & bamboo canopy bloom 0–85% */
+  /** Sakura, maple, wisteria & bamboo canopy leaf-out & bloom (38–82%) */
   treeBloom: number;
-  /** Magical emerging water source & stream flow progression 3–58% */
+  /** Deprecated stream hooks retained at 0–1 for compatibility */
   streamFlow: number;
-  /** Secondary left trickle emerging & joining main stream 16–52% */
   tributaryFlow: number;
-  /** Waterfall cascade pouring from cliff into mountain spring 6–44% */
   waterfallFlow: number;
-  /** Central Koi Pond water depth, ripples & reflections 18–72% */
+  /** Spring begins at 15% and spreads water across the dry basin through 52% */
   pondFill: number;
-  /** Koi fish emerging and swimming inside pond 28–60% */
+  /** Wet shore ring darkening strictly trailing water spread (15–44%) */
+  shoreWetness: number;
+  /** Koi fish emerging and swimming beneath the water (38–68%) */
   koiActivity: number;
-  /** Village lantern glow & warm shoji window illumination 15–88% */
+  /** Structures & bridge settle softly into their full presence (68–90%) */
+  structureSettle: number;
+  /** Lantern amber glow rising gently (72–100%, dawn retains 1 quiet guide lantern) */
   villageLight: number;
-  /** Subtle village inhabitants strolling along street/bridge 22–65% */
+  /** Subtle village inhabitants strolling along route (58–86%) */
   villagerActivity: number;
-  /** Butterfly arrival & activity 6–30% */
+  /** Butterfly arrival over blossoming beds (50–78%) */
   butterflyActivity: number;
-  /** Bee arrival & pollination activity 26–52% */
+  /** Bee pollination activity (48–76%) */
   beeActivity: number;
-  /** Dragonflies gliding over stream & pond 22–56% */
+  /** Dragonflies skimming the filled lake (40–72%) */
   dragonflyActivity: number;
-  /** Glowing twilight fireflies emerging near water & bamboo 42–92% */
+  /** Glowing twilight fireflies emerging near water & trees (78–100%) */
   fireflyActivity: number;
-  /** Floating pollen motes / drifting sakura petals / maple leaves 10–95% */
+  /** Drifting sakura petals & sunlit pollen motes (48–98%) */
   atmosphereActivity: number;
-  /** Soaring valley birds & perched garden birds 12–60% */
+  /** Soaring valley birds & perched garden birds (30–78%) */
   birdActivity: number;
-  /** Warm daylight-to-golden-dusk transition 0–100% */
+  /** Warm daylight-to-golden-dusk sky transition (0–100%) */
   sunWarmth: number;
   /** Calm human-readable world stage name */
   stageName: string;
@@ -77,44 +79,55 @@ export interface GardenGrowthState {
 
 export function getStageName(progress: number): string {
   const p = clampProgress(progress);
-  if (p < 0.02) return 'Quiet valley waiting';
-  if (p < 0.1) return 'First shoots & springs emerging';
-  if (p < 0.24) return 'Streams winding through moss';
-  if (p < 0.42) return 'Trees blossoming & pond filling';
-  if (p < 0.62) return 'Koi, dragonflies & town awakening';
-  if (p < 0.82) return 'Lanterns glowing & fireflies rising';
-  if (p < 1) return 'Sanctuary in full bloom';
-  return 'Valley flourishing';
+  if (p < 0.02) return 'Dry basin in morning mist';
+  if (p < 0.15) return 'Stepping stones emerging from mist';
+  if (p < 0.35) return 'Spring gathering across the basin';
+  if (p < 0.55) return 'Moss spreading & koi arriving';
+  if (p < 0.75) return 'Blossoms opening in soft light';
+  if (p < 0.9) return 'Bridge & village glowing warmly';
+  if (p < 1) return 'Lanterns lighting toward the pagoda';
+  return 'Sanctuary in dusk bloom';
 }
 
 /**
- * Computes coordinated world-scale growth across terrain, waterways, flora,
- * wildlife, and the Japanese village. Visible awakening starts within seconds!
+ * Choreographs Lake View's 6 overlapping growth windows strictly from clamped
+ * session progress [0..1]:
+ * - 0–15%: Dry textured lake bed with legible stones, pale mist, 1 guide lantern
+ * - 15–35%: Spring starts, water spreads, wet darkened shore stones, ripples
+ * - 35–55%: Moss spreads outward, grass rises, flowers, lily pads & koi emerge
+ * - 55–75%: Leaf out, buds → blossoms, drifting petals, butterflies
+ * - 75–90%: Buildings & bridge settle gently, glowing paper windows
+ * - 90–100%: Lanterns light sequentially, fireflies, golden → dusk sky
+ *
+ * Strictly time-scale invariant: 1-min, 25-min, and 180-min sessions produce
+ * identical states at identical normalized progress values.
  */
 export function computeGardenGrowth(rawProgress: number): GardenGrowthState {
   const p = clampProgress(rawProgress);
 
   return {
     progress: p,
-    terrainLushness: easeOutCubic(rangeProgress(p, 0.0, 0.65)),
-    grassGrowth: 0.28 + 0.72 * easeOutCubic(rangeProgress(p, 0.0, 0.72)),
-    earlyShoots: easeOutCubic(rangeProgress(p, 0.0, 0.16)),
-    groundFlorets: easeOutBackSoft(rangeProgress(p, 0.07, 0.92)),
-    shrubGrowth: 0.26 + 0.74 * easeOutBackSoft(rangeProgress(p, 0.04, 0.72)),
-    treeBloom: 0.34 + 0.66 * easeOutCubic(rangeProgress(p, 0.02, 0.85)),
-    streamFlow: easeInOutSine(rangeProgress(p, 0.03, 0.56)),
-    tributaryFlow: easeInOutSine(rangeProgress(p, 0.16, 0.52)),
-    waterfallFlow: easeOutCubic(rangeProgress(p, 0.06, 0.42)),
-    pondFill: easeInOutSine(rangeProgress(p, 0.18, 0.7)),
-    koiActivity: easeInOutSine(rangeProgress(p, 0.28, 0.58)),
-    villageLight: easeInOutSine(rangeProgress(p, 0.14, 0.88)),
-    villagerActivity: easeInOutSine(rangeProgress(p, 0.22, 0.62)),
-    butterflyActivity: easeInOutSine(rangeProgress(p, 0.06, 0.3)),
-    beeActivity: easeInOutSine(rangeProgress(p, 0.26, 0.52)),
-    dragonflyActivity: easeInOutSine(rangeProgress(p, 0.22, 0.54)),
-    fireflyActivity: easeInOutSine(rangeProgress(p, 0.42, 0.9)),
-    atmosphereActivity: 0.2 + 0.8 * easeInOutSine(rangeProgress(p, 0.08, 0.92)),
-    birdActivity: easeInOutSine(rangeProgress(p, 0.12, 0.58)),
+    terrainLushness: easeOutCubic(rangeProgress(p, 0.12, 0.62)),
+    grassGrowth: 0.24 + 0.76 * easeOutCubic(rangeProgress(p, 0.12, 0.64)),
+    earlyShoots: easeOutCubic(rangeProgress(p, 0.02, 0.2)),
+    groundFlorets: easeOutBackSoft(rangeProgress(p, 0.24, 0.92)),
+    shrubGrowth: 0.26 + 0.74 * easeOutBackSoft(rangeProgress(p, 0.2, 0.72)),
+    treeBloom: 0.28 + 0.72 * easeOutCubic(rangeProgress(p, 0.36, 0.84)),
+    streamFlow: easeInOutSine(rangeProgress(p, 0.15, 0.56)),
+    tributaryFlow: easeInOutSine(rangeProgress(p, 0.18, 0.52)),
+    waterfallFlow: easeOutCubic(rangeProgress(p, 0.15, 0.48)),
+    pondFill: easeInOutSine(rangeProgress(p, 0.15, 0.54)),
+    shoreWetness: easeOutCubic(rangeProgress(p, 0.15, 0.42)),
+    koiActivity: easeInOutSine(rangeProgress(p, 0.36, 0.66)),
+    structureSettle: easeOutCubic(rangeProgress(p, 0.68, 0.9)),
+    villageLight: easeInOutSine(rangeProgress(p, 0.72, 1.0)),
+    villagerActivity: easeInOutSine(rangeProgress(p, 0.56, 0.86)),
+    butterflyActivity: easeInOutSine(rangeProgress(p, 0.5, 0.78)),
+    beeActivity: easeInOutSine(rangeProgress(p, 0.48, 0.76)),
+    dragonflyActivity: easeInOutSine(rangeProgress(p, 0.38, 0.72)),
+    fireflyActivity: easeInOutSine(rangeProgress(p, 0.78, 1.0)),
+    atmosphereActivity: 0.16 + 0.84 * easeInOutSine(rangeProgress(p, 0.38, 0.96)),
+    birdActivity: easeInOutSine(rangeProgress(p, 0.28, 0.78)),
     sunWarmth: easeInOutSine(rangeProgress(p, 0.0, 1.0)),
     stageName: getStageName(p),
   };

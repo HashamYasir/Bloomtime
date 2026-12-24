@@ -1,44 +1,43 @@
 # Bloomtime
 
-Bloomtime is a serene 3D focus timer and living Japanese sanctuary garden crafted by [Hasham Yasir](https://github.com/HashamYasir/). Choose a focus duration, press **Start Focus**, and watch a quiet valley transform into lush emerald moss, flowing streams, a cascading waterfall, a shimmering Koi pond, blossoming sakura and maple trees, glowing village lanterns, and thriving wildlife.
+A quiet 3D focus timer set inside a living Japanese sanctuary garden.
 
-## Highlights
+When you start a focus session, the garden begins as a calm dry basin in morning mist. As time passes, a spring fills the lake, stepping stones darken at the shoreline, koi swim beneath the surface, blossoms open, and warm amber lanterns light the path to the pagoda.
 
-- **Single Cohesive Japanese Sanctuary World** — Built with React, TypeScript, Three.js, React Three Fiber, and Drei. Features continuous rolling valley terrain (`92m × 92m`), a 3-tiered curved-roof pagoda, vermilion Torii gate, arched *taiko-bashi* bridge, traditional houses and steaming tea shop, bamboo groves, sculpted sakura, *momiji* maple, and cloud-pruned Japanese black pines, wisteria pergola, irises, camellias, peonies, chrysanthemums, hydrangeas, and LOD hillside forest.
-- **Living Water, Lighting & Wildlife** — Emerging mountain streams flow into a filling Koi pond with swimming koi, swaying lily pads, warm *tōrō* stone lanterns, glowing *shoji* windows, butterflies, pollinating bees, dragonflies, perched and soaring birds, drifting notched sakura petals, and dusk fireflies.
-- **Focus Path Stepping-Stone Journey** — Integrated directly inside the timer card. Enter one main intention and up to three optional milestones rendered as organic Japanese stepping stones along a miniature garden trail. Completing each stone illuminates a direct 3D reward inside the world: glowing stepping stones, ignited sanctuary lanterns, and a golden lotus ring around the Koi pond.
-- **Calming Procedural Japanese Soundscape** — Zero-dependency Web Audio engine generating flowing stream water, swelling bamboo wind, varied distant birdsong, occasional hollow bamboo *shishi-odoshi* knocks, sparse pentatonic koto/chime textures, and soft milestone/session cues. Initializes only after user interaction, fades smoothly, and suspends when muted.
-- **Adaptive Performance Targeting 60 FPS** — Detects software WebGL rasterizers and device capability, dynamically adjusts pixel ratio and quality tiers (`Auto` / `Balanced` / `Low`) during sustained frame drops, reuses procedural textures and instanced vegetation, and falls back gracefully to an illustrated SVG garden when WebGL is unavailable.
-- **Accurate Timer & Persistence** — Wall-clock timestamp delta tracking with safe `localStorage` recovery, 15/25/45/60 minute presets, custom durations (1–180 min), break flow, keyboard shortcuts (`Space` to pause/resume, `H` to hide/show controls), fullscreen mode, reduced-motion support, and responsive layouts across mobile portrait, mobile landscape, tablet, desktop, and ultrawide screens.
+## Features
 
-## Getting Started
+- **Focus & break timer**: Presets (`15`, `25`, `45`, `60 min`), custom durations (`1–180 min`), configurable break length (`5`, `10`, `15 min`), wall-clock accuracy, and safe tab/reload recovery.
+- **Living Lake View garden**: Six overlapping growth stages across dawn overcast, spring thaw, moss & koi, dusk bloom, and golden completion.
+- **Moonlit breaks**: Break sessions shift into a calm indigo night scene with a moon disc, twinkling stars, silver pond reflections, glowing lanterns, and fireflies.
+- **Optional Focus Path**: Collapsed by default; add up to 3 stepping-stone milestones inside the timer card to light the path lanterns and floating lotus ring.
+- **Per-session weather**: Deterministic clear, gentle rain (with pond ripples), or drifting snow per sanctuary seed.
+- **Postcard export**: Save a high-resolution PNG (`≥2560px` long edge) of your current garden view from Settings.
+- **Quiet, local-only design**: No accounts, backend, tracking, leaderboards, or streaks. Sessions and preferences stay in your browser (`localStorage`). Ambient sound stays off by default.
+- **Accessibility & resilience**: `≥44px` controls, keyboard shortcuts (`Space` pause/resume, `H` hide/show controls, `Escape` closes Settings and restores focus), reduced motion toggle, graphics quality modes (`Auto`, `Balanced`, `Low`), Screen Wake Lock while running, optional completion notification, and an SVG garden fallback if WebGL is unavailable or lost.
+
+## Keyboard Shortcuts
+
+- `Space` — Pause or resume an active session
+- `H` — Hide or show controls during a session
+- `Escape` — Close the Settings popover and return focus to its trigger
+
+## Development
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open `http://localhost:3000` in your browser.
-
-## Scripts
-
-- `npm run dev` — Start the Vite development server on port 3000
-- `npm run build` — Build the optimized production bundle into `dist/`
-- `npm run preview` — Preview the production build locally
-- `npm run lint` — Type-check with TypeScript (`tsc --noEmit`)
-- `npx --yes tsx --test src/utils/timerMath.test.ts src/utils/growthMath.test.ts` — Run unit tests
-
-## Deployment
-
-Bloomtime builds as a static client-side bundle with no required API keys or secrets:
+Checks:
 
 ```bash
 npm run lint
+npx tsx --test src/utils/*.test.ts src/scene/*.test.ts
 npm run build
 ```
 
-Deploy the generated `dist/` folder to any static host (Vercel, Netlify, Cloudflare Pages, GitHub Pages, or Cloud Run).
+Dev builds include an isolated read-only preview harness (`?preview=1&p=0.5&ui=0&weather=clear&mode=focus&cam=normal&seed=108`) that never writes to `localStorage`, plays audio, or sends notifications.
 
-## Author
+## Attribution
 
-Created by **Hasham Yasir** — [github.com/HashamYasir](https://github.com/HashamYasir/)
+Created by [Hasham Yasir](https://github.com/HashamYasir/).

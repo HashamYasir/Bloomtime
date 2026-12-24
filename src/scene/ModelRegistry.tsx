@@ -11,16 +11,17 @@ import {
   FlowerVariationName,
   MODEL_PATHS,
   MODEL_TARGET_HEIGHTS,
+  TORII_GATE_ALIGN_ROT_Y,
   computeFootprintTransform,
   computeNormalizedScaleAndOffset,
   computeSpanScaleAndOffset,
   selectFlowerVariation,
   selectSpacedIndices,
 } from './modelPaths';
-import type { BambooCulm, PlantPlacement, RockPlacement } from './terrain';
+import type { BambooCulm, GrassInstanceV2, PlantPlacement, RockPlacement } from './terrain';
 import { computeMood } from './mood';
 
-// Preload all 13 actively integrated GLB models once into drei's shared cache
+// Preload all 14 actively integrated GLB models once into drei's shared cache
 for (const path of ACTIVE_MODEL_PATHS) {
   useGLTF.preload(path);
 }
@@ -96,6 +97,39 @@ export function SakuraTreeGLB({
   const gltf = useGLTF(MODEL_PATHS.sakuraTree);
   const rootRef = useRef<THREE.Group>(null);
 
+  const blossomRef = useRef<THREE.InstancedMesh>(null);
+  const blossomMatRef = useRef<THREE.MeshStandardMaterial>(null);
+
+  const blossomGeo = useMemo(() => new THREE.IcosahedronGeometry(0.45, 1), []);
+  const blossomClusters = useMemo(
+    () => [
+      // Central crown dome
+      { x: 0.0, y: 3.35, z: 0.0, sx: 1.32, sy: 0.88, sz: 1.24 },
+      { x: -0.45, y: 3.16, z: 0.35, sx: 1.15, sy: 0.82, sz: 1.1 },
+      { x: 0.52, y: 3.22, z: -0.25, sx: 1.2, sy: 0.84, sz: 1.12 },
+      // Mid-upper wide Japanese cloud layers
+      { x: -1.02, y: 2.86, z: 0.2, sx: 1.14, sy: 0.74, sz: 1.02 },
+      { x: 1.05, y: 2.92, z: 0.35, sx: 1.12, sy: 0.72, sz: 1.04 },
+      { x: -0.8, y: 2.95, z: -0.76, sx: 1.08, sy: 0.72, sz: 0.98 },
+      { x: 0.78, y: 2.84, z: -0.82, sx: 1.12, sy: 0.7, sz: 1.0 },
+      { x: 0.05, y: 3.0, z: 0.88, sx: 1.1, sy: 0.72, sz: 0.98 },
+      { x: -0.1, y: 3.05, z: -0.92, sx: 1.08, sy: 0.72, sz: 0.96 },
+      // Lower sweeping bough blossom tufts
+      { x: -1.42, y: 2.52, z: 0.44, sx: 0.88, sy: 0.62, sz: 0.84 },
+      { x: 1.44, y: 2.58, z: -0.1, sx: 0.92, sy: 0.64, sz: 0.86 },
+      { x: -1.28, y: 2.48, z: -0.56, sx: 0.84, sy: 0.6, sz: 0.8 },
+      { x: 1.08, y: 2.42, z: 0.74, sx: 0.84, sy: 0.6, sz: 0.8 },
+      { x: -0.56, y: 2.56, z: 1.02, sx: 0.88, sy: 0.62, sz: 0.84 },
+      { x: 0.45, y: 2.52, z: 0.98, sx: 0.82, sy: 0.58, sz: 0.78 },
+      { x: 0.18, y: 3.55, z: 0.18, sx: 0.92, sy: 0.68, sz: 0.9 },
+      { x: -0.42, y: 3.48, z: -0.22, sx: 0.86, sy: 0.65, sz: 0.84 },
+      { x: 0.6, y: 3.42, z: 0.34, sx: 0.84, sy: 0.64, sz: 0.82 },
+      { x: -1.56, y: 2.3, z: 0.08, sx: 0.7, sy: 0.54, sz: 0.68 },
+      { x: 1.6, y: 2.34, z: 0.36, sx: 0.72, sy: 0.54, sz: 0.7 },
+    ],
+    [],
+  );
+
   const instance = useMemo(() => {
     const base = gltf.scene.clone(true);
     base.updateMatrixWorld(true);
@@ -118,18 +152,18 @@ export function SakuraTreeGLB({
         const mat = m.clone();
         clonedMaterials.push(mat);
         mat.metalness = 0;
-        if (mat.name.toLowerCase().includes('leaf') || mat.map) {
+        if (mat.name.toLowerCase().includes('leaf')) {
           leafMaterials.push(mat);
-          mat.color.set('#B2AFB8');
-          mat.emissive.set('#4A2030');
-          mat.emissiveIntensity = 0.02;
-          mat.alphaTest = 0.3;
+          mat.color.set('#E3BAC7');
+          mat.emissive.set('#6E3048');
+          mat.emissiveIntensity = 0.04;
+          mat.alphaTest = 0.25;
           mat.transparent = false;
           mat.side = THREE.DoubleSide;
-          mat.roughness = 0.72;
+          mat.roughness = 0.78;
           mat.needsUpdate = true;
         } else {
-          mat.color.set('#4A3229');
+          mat.color.set('#4D362E');
           mat.roughness = 0.9;
         }
         return mat;
@@ -147,22 +181,52 @@ export function SakuraTreeGLB({
   }, [gltf.scene, castShadow]);
 
   useEffect(() => {
+    const mesh = blossomRef.current;
+    if (!mesh) return;
+    const dummy = new THREE.Object3D();
+    const palette = ['#F9D2DD', '#F4B8CB', '#FCE2EA', '#EDABC0'];
+    const c = new THREE.Color();
+    blossomClusters.forEach((b, i) => {
+      dummy.position.set(b.x, b.y, b.z);
+      dummy.rotation.set((i % 3) * 0.22, i * 0.85, (i % 2) * 0.16);
+      dummy.scale.set(b.sx, b.sy, b.sz);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      c.set(palette[i % palette.length]);
+      mesh.setColorAt(i, c);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }, [blossomClusters]);
+
+  useEffect(() => {
     return () => {
+      blossomGeo.dispose();
       instance.clonedMaterials.forEach((m) => m.dispose());
     };
-  }, [instance]);
+  }, [blossomGeo, instance]);
 
   useFrame(({ clock }) => {
     if (!rootRef.current) return;
     const g = computeGardenGrowth(growthRef.current);
     const m = computeMood(growthRef.current);
     const t = clock.getElapsedTime();
-    const s = scale * (0.72 + g.treeBloom * 0.32);
+    const s = scale * (0.78 + g.treeBloom * 0.26);
     rootRef.current.scale.setScalar(s);
     rootRef.current.rotation.z = Math.sin(t * 0.58 + phase) * 0.014;
     for (let i = 0; i < instance.leafMaterials.length; i++) {
       instance.leafMaterials[i].color.set(m.sakuraTint);
-      instance.leafMaterials[i].emissiveIntensity = 0.02 + m.sunOpacity * 0.14;
+      instance.leafMaterials[i].emissiveIntensity = 0.02 + m.sunOpacity * 0.12;
+    }
+    if (blossomRef.current) {
+      // Quiet muted buds at 0%, full lush sakura clouds bursting open as session progresses
+      const bloomScale = 0.26 + Math.pow(g.treeBloom, 0.72) * 0.78;
+      blossomRef.current.scale.setScalar(bloomScale);
+      blossomRef.current.position.y = (1 - bloomScale) * 2.1;
+    }
+    if (blossomMatRef.current) {
+      blossomMatRef.current.color.set(m.sakuraTint);
+      blossomMatRef.current.emissiveIntensity = 0.04 + m.sunOpacity * 0.16;
     }
   });
 
@@ -174,6 +238,22 @@ export function SakuraTreeGLB({
           scale={instance.scale}
           position={instance.offset}
         />
+        <instancedMesh
+          ref={blossomRef}
+          name="sakura-blossom-canopy"
+          args={[blossomGeo, undefined, blossomClusters.length]}
+          castShadow={castShadow}
+          receiveShadow={castShadow}
+        >
+          <meshStandardMaterial
+            ref={blossomMatRef}
+            color="#F6C8D6"
+            emissive="#7A364E"
+            emissiveIntensity={0.08}
+            roughness={0.82}
+            metalness={0}
+          />
+        </instancedMesh>
       </group>
     </group>
   );
@@ -1101,6 +1181,223 @@ export function useButterflyAsset() {
   }, [asset]);
   return asset;
 }
+
+/**
+ * `tori_gate.glb` — PCA-aligned (+0.8419 rad) to face squarely along local Z,
+ * normalized to `MODEL_TARGET_HEIGHTS.toriGate` with bottom-center pivot y=0,
+ * softened matte vermilion (`#C04332`) & dark charcoal (`#2F3438`) materials.
+ */
+export function ToriiGateGLB({
+  position,
+  rotY,
+  scale = 1,
+  castShadow,
+}: {
+  position: [number, number, number];
+  rotY: number;
+  scale?: number;
+  castShadow: boolean;
+}) {
+  const gltf = useGLTF(MODEL_PATHS.toriGate);
+
+  const instance = useMemo(() => {
+    const alignGroup = new THREE.Group();
+    const cloned = gltf.scene.clone(true);
+    // Correct diagonal export orientation so gate width runs cleanly along local X
+    cloned.rotation.y = TORII_GATE_ALIGN_ROT_Y;
+    alignGroup.add(cloned);
+    alignGroup.updateMatrixWorld(true);
+
+    const box = new THREE.Box3().setFromObject(alignGroup);
+    const norm = computeNormalizedScaleAndOffset(
+      [box.min.x, box.min.y, box.min.z],
+      [box.max.x, box.max.y, box.max.z],
+      MODEL_TARGET_HEIGHTS.toriGate,
+    );
+
+    const clonedMaterials: THREE.Material[] = [];
+    cloned.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      child.castShadow = castShadow;
+      child.receiveShadow = castShadow;
+      const mats = Array.isArray(child.material) ? child.material : [child.material];
+      const next = mats.map((m) => {
+        if (!(m instanceof THREE.MeshStandardMaterial)) return m;
+        const mat = m.clone();
+        clonedMaterials.push(mat);
+        const name = (mat.name || '').toLowerCase();
+        // mat14 = bright vermilion wood; mat23 = harsh near-black trim
+        if (name.includes('14') || mat.color.r > 0.5) {
+          mat.color.set('#C04332');
+          mat.roughness = 0.68;
+          mat.metalness = 0;
+        } else {
+          mat.color.set('#2F3438');
+          mat.roughness = 0.78;
+          mat.metalness = 0.04;
+        }
+        mat.needsUpdate = true;
+        return mat;
+      });
+      child.material = Array.isArray(child.material) ? next : next[0];
+    });
+
+    return {
+      object: alignGroup,
+      scale: norm.scale,
+      offset: norm.offset,
+      clonedMaterials,
+    };
+  }, [gltf.scene, castShadow]);
+
+  useEffect(() => {
+    return () => {
+      instance.clonedMaterials.forEach((m) => m.dispose());
+    };
+  }, [instance]);
+
+  return (
+    <group
+      name="torii-gate-glb"
+      position={[position[0], position[1] - 0.04, position[2]]}
+      rotation={[0, rotY, 0]}
+      scale={scale}
+    >
+      <primitive
+        object={instance.object}
+        scale={instance.scale}
+        position={instance.offset}
+      />
+    </group>
+  );
+}
+
+/**
+ * `grass_opt.glb` — lightweight blade-subsampled clumps (368 tris, 2 draw calls)
+ * instanced cleanly around water margins, rocks, path edges & roots with gentle
+ * wind sway and mood-synced grass tinting.
+ */
+export function InstancedGrassClumpsGLB({
+  grass,
+  growthRef,
+  quality,
+  castShadow,
+}: {
+  grass: GrassInstanceV2[];
+  growthRef: React.MutableRefObject<number>;
+  quality: QualityTier;
+  castShadow: boolean;
+}) {
+  const gltf = useGLTF(MODEL_PATHS.grass);
+  const meshARef = useRef<THREE.InstancedMesh>(null);
+  const meshBRef = useRef<THREE.InstancedMesh>(null);
+  const matARef = useRef<THREE.MeshStandardMaterial | null>(null);
+  const matBRef = useRef<THREE.MeshStandardMaterial | null>(null);
+
+  const parts = useMemo(() => {
+    gltf.scene.updateMatrixWorld(true);
+    const meshes: THREE.Mesh[] = [];
+    gltf.scene.traverse((child) => {
+      if (child instanceof THREE.Mesh && child.geometry) {
+        meshes.push(child);
+      }
+    });
+    const out = meshes.slice(0, 2).map((m, idx) => {
+      const geo = m.geometry.clone();
+      geo.applyMatrix4(m.matrixWorld);
+      geo.computeBoundingSphere();
+      const rawMat = Array.isArray(m.material) ? m.material[0] : m.material;
+      const mat =
+        rawMat instanceof THREE.MeshStandardMaterial
+          ? rawMat.clone()
+          : new THREE.MeshStandardMaterial({ color: idx === 0 ? '#5D863F' : '#3C6E3A' });
+      mat.metalness = 0;
+      mat.roughness = 0.88;
+      mat.side = THREE.DoubleSide;
+      // Soften raw neon glTF greens toward peaceful Japanese garden moss tones
+      mat.color.set(idx === 0 ? '#7E9E62' : '#587A4A');
+      mat.needsUpdate = true;
+      return { geometry: geo, material: mat };
+    });
+    return out;
+  }, [gltf.scene]);
+
+  useEffect(() => {
+    matARef.current = parts[0]?.material ?? null;
+    matBRef.current = parts[1]?.material ?? null;
+    return () => {
+      parts.forEach((p) => {
+        p.geometry.dispose();
+        p.material.dispose();
+      });
+    };
+  }, [parts]);
+
+  const clumps = useMemo(() => {
+    const cap = quality === 'low' ? 28 : quality === 'medium' ? 56 : 84;
+    return selectSpacedIndices(grass, 0.72, cap);
+  }, [grass, quality]);
+
+  useFrame(({ clock }) => {
+    if (clumps.length === 0) return;
+    const t = clock.getElapsedTime();
+    const gState = computeGardenGrowth(growthRef.current);
+    const m = computeMood(growthRef.current);
+
+    if (matARef.current) {
+      _colorTmp.set(m.grassTint).multiply(new THREE.Color('#8BA86B'));
+      matARef.current.color.copy(_colorTmp);
+    }
+    if (matBRef.current) {
+      _colorTmp.set(m.grassTint).multiply(new THREE.Color('#5F804E'));
+      matBRef.current.color.copy(_colorTmp);
+    }
+
+    const mA = meshARef.current;
+    const mB = meshBRef.current;
+    for (let i = 0; i < clumps.length; i++) {
+      const b = clumps[i];
+      const local = THREE.MathUtils.clamp(
+        (gState.grassGrowth - b.delay * 0.45) / (1 - b.delay * 0.45),
+        0.16,
+        1.05,
+      );
+      const sway = Math.sin(t * 1.15 + b.phase + b.x * 0.5) * (0.025 + local * 0.035);
+      _dummy.position.set(b.x, b.y - 0.025, b.z);
+      _dummy.rotation.set(b.tiltX * 0.4 + sway, b.rotY, sway * 0.4);
+      _dummy.scale.set(b.scaleXZ * 0.82, b.scaleY * local * 0.92, b.scaleXZ * 0.82);
+      _dummy.updateMatrix();
+      mA?.setMatrixAt(i, _dummy.matrix);
+      mB?.setMatrixAt(i, _dummy.matrix);
+    }
+    if (mA) mA.instanceMatrix.needsUpdate = true;
+    if (mB) mB.instanceMatrix.needsUpdate = true;
+  });
+
+  if (parts.length === 0 || clumps.length === 0) return null;
+
+  return (
+    <group name="grass-clumps-glb">
+      {parts[0] && (
+        <instancedMesh
+          ref={meshARef}
+          args={[parts[0].geometry, parts[0].material, clumps.length]}
+          frustumCulled={false}
+          receiveShadow={castShadow}
+        />
+      )}
+      {parts[1] && (
+        <instancedMesh
+          ref={meshBRef}
+          args={[parts[1].geometry, parts[1].material, clumps.length]}
+          frustumCulled={false}
+          receiveShadow={castShadow}
+        />
+      )}
+    </group>
+  );
+}
+
 
 /**
  * Shared geometry/material loader hook for `Flying_Gull.glb` (normalized down

@@ -13,6 +13,8 @@ import { GardenScene } from './GardenScene';
 import { LIGHTING_CONFIG } from './lightingConfig';
 import { SvgGardenFallback } from '../components/SvgGardenFallback';
 
+import { WeatherMode } from '../utils/timerMath';
+
 interface GardenCanvasProps {
   gardenSeed: number;
   completedCount: number;
@@ -21,6 +23,9 @@ interface GardenCanvasProps {
   reducedMotion: boolean;
   qualityMode: QualityMode;
   isRunning: boolean;
+  isBreakMode?: boolean;
+  weather?: WeatherMode;
+  exportPostcardRef?: React.MutableRefObject<(() => Promise<boolean>) | null>;
 }
 
 class SceneErrorBoundary extends Component<
@@ -56,6 +61,9 @@ export function GardenCanvas({
   reducedMotion,
   qualityMode,
   isRunning,
+  isBreakMode = false,
+  weather = 'clear',
+  exportPostcardRef,
 }: GardenCanvasProps) {
   const [contextLost, setContextLost] = useState(false);
   const [viewportWidth, setViewportWidth] = useState(() =>
@@ -194,10 +202,24 @@ export function GardenCanvas({
             isSoftGl={softGl}
             quality={activeQuality}
             isRunning={isRunning}
+            isBreakMode={isBreakMode}
+            weather={weather}
+            exportPostcardRef={exportPostcardRef}
             onAutoDowngrade={handleDeferredDowngrade}
           />
         </Canvas>
       </SceneErrorBoundary>
+
+      {activeQuality !== 'low' && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(ellipse 82% 78% at 50% 48%, rgba(0,0,0,0) 60%, rgba(16,22,20,0.22) 100%)',
+          }}
+        />
+      )}
 
       {contextLost && (
         <div

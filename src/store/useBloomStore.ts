@@ -9,17 +9,21 @@ import {
   PersistedSession,
   TimerMode,
   TimerStatus,
+  WeatherMode,
   computeElapsedMs,
   computeProgress,
   createEmptyFocusPath,
   deserializeSession,
   minutesToMs,
+  pickWeatherForSeed,
 } from '../utils/timerMath';
+
+import { DEV_PREVIEW_CONFIG } from '../utils/previewConfig';
 
 const STORAGE_KEY = 'bloomtime.session.v1';
 
 function readStorage(): PersistedSession | null {
-  if (typeof window === 'undefined') return null;
+  if (DEV_PREVIEW_CONFIG || typeof window === 'undefined') return null;
   try {
     return deserializeSession(window.localStorage.getItem(STORAGE_KEY));
   } catch {
@@ -28,7 +32,7 @@ function readStorage(): PersistedSession | null {
 }
 
 function writeStorage(snapshot: PersistedSession): void {
-  if (typeof window === 'undefined') return;
+  if (DEV_PREVIEW_CONFIG || typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
   } catch {
@@ -75,8 +79,13 @@ export interface BloomState {
   isFullscreen: boolean;
   customOpen: boolean;
   focusPath: FocusPathData;
+  weather: WeatherMode;
+  breakDurationMinutes: number;
+  notificationsEnabled: boolean;
 
   setDuration: (minutes: number) => void;
+  setBreakDuration: (minutes: 5 | 10 | 15) => void;
+  setNotificationsEnabled: (enabled: boolean) => void;
   setCustomOpen: (open: boolean) => void;
   setSettingsOpen: (open: boolean) => void;
   setFocusPathExpanded: (expanded: boolean) => void;
@@ -105,14 +114,27 @@ const saved = readStorage();
 const hasExistingActiveSession = saved?.status === 'running' || saved?.status === 'paused';
 const autostart = !hasExistingActiveSession && consumeDevAutostartFlag();
 
-const initialMode: TimerMode = autostart ? 'focus' : (saved?.mode ?? 'focus');
+const initialMode: TimerMode = DEV_PREVIEW_CONFIG
+  ? DEV_PREVIEW_CONFIG.mode
+  : autostart
+    ? 'focus'
+    : (saved?.mode ?? 'focus');
 const initialDurationMinutes = saved?.durationMinutes ?? DEFAULT_FOCUS_MINUTES;
 const initialDurationMs = minutesToMs(initialDurationMinutes);
-const initialStatus: TimerStatus = autostart ? 'running' : (saved?.status ?? 'idle');
-const initialElapsedMs = autostart ? 0 : (saved?.elapsedMs ?? 0);
+const initialStatus: TimerStatus = DEV_PREVIEW_CONFIG
+  ? 'idle'
+  : autostart
+    ? 'running'
+    : (saved?.status ?? 'idle');
+const initialElapsedMs = DEV_PREVIEW_CONFIG
+  ? Math.round(DEV_PREVIEW_CONFIG.progress * initialDurationMs)
+  : autostart
+    ? 0
+    : (saved?.elapsedMs ?? 0);
 const initialRunStarted = initialStatus === 'running' ? nowAtBoot : null;
-const initialGardenProgress =
-  initialMode === 'break'
+const initialGardenProgress = DEV_PREVIEW_CONFIG
+  ? DEV_PREVIEW_CONFIG.progress
+  : initialMode === 'break'
     ? 1
     : initialStatus === 'completed'
       ? 1
@@ -127,7 +149,7 @@ export const useBloomStore = create<BloomState>((set, get) => {
         ? computeElapsedMs(s.baseElapsedMs, s.runStartedAtMs, now, s.durationMs)
         : s.elapsedMs;
     writeStorage({
-      version: 4,
+      version: 5,
       mode: s.mode,
       status: s.status,
       durationMinutes: s.durationMinutes,
@@ -140,6 +162,9 @@ export const useBloomStore = create<BloomState>((set, get) => {
       qualityMode: s.qualityMode,
       focusPath: s.focusPath,
       savedAtMs: now,
+      weather: s.weather,
+      breakDurationMinutes: s.breakDurationMinutes,
+      notificationsEnabled: s.notificationsEnabled,
       ...overrides,
     });
   };
@@ -153,9 +178,9 @@ export const useBloomStore = create<BloomState>((set, get) => {
     runStartedAtMs: initialRunStarted,
     elapsedMs: initialElapsedMs,
     gardenProgress: initialGardenProgress,
-    gardenSeed: saved?.gardenSeed ?? 108,
+    gardenSeed: DEV_PREVIEW_CONFIG?.seed ?? saved?.gardenSeed ?? 108,
     completedCount: saved?.completedCount ?? 0,
-    muted: saved?.muted ?? true,
+    muted: DEV_PREVIEW_CONFIG ? true : (saved?.muted ?? true),
     reducedMotion: getInitialReducedMotion(saved?.reducedMotion),
     qualityMode: saved?.qualityMode ?? 'auto',
     controlsHidden: false,
@@ -164,6 +189,9 @@ export const useBloomStore = create<BloomState>((set, get) => {
     isFullscreen: false,
     customOpen: false,
     focusPath: saved?.focusPath ?? createEmptyFocusPath(),
+    weather: DEV_PREVIEW_CONFIG?.weather ?? saved?.weather ?? pickWeatherForSeed(saved?.gardenSeed ?? 108),
+    breakDurationMinutes: saved?.breakDurationMinutes ?? DEFAULT_BREAK_MINUTES,
+    notificationsEnabled: DEV_PREVIEW_CONFIG ? false : (saved?.notificationsEnabled ?? false),
 
     setDuration: (minutes: number) => {
       const clamped = Math.max(1, Math.min(180, Math.round(minutes)));
@@ -180,6 +208,16 @@ export const useBloomStore = create<BloomState>((set, get) => {
         customOpen: false,
       });
       persist({ mode: 'focus', status: 'idle', durationMinutes: clamped, durationMs, elapsedMs: 0 });
+    },
+
+    setBreakDuration: (minutes: 5 | 10 | 15) => {
+      set({ breakDurationMinutes: minutes });
+      persist({ breakDurationMinutes: minutes });
+    },
+
+    setNotificationsEnabled: (enabled: boolean) => {
+      set({ notificationsEnabled: enabled });
+      persist({ notificationsEnabled: enabled });
     },
 
     setCustomOpen: (open: boolean) => set({ customOpen: open }),
@@ -327,11 +365,12 @@ export const useBloomStore = create<BloomState>((set, get) => {
     },
 
     startBreak: () => {
-      const breakMs = minutesToMs(DEFAULT_BREAK_MINUTES);
+      const breakMin = get().breakDurationMinutes || DEFAULT_BREAK_MINUTES;
+      const breakMs = minutesToMs(breakMin);
       set({
         mode: 'break',
         status: 'running',
-        durationMinutes: DEFAULT_BREAK_MINUTES,
+        durationMinutes: breakMin,
         durationMs: breakMs,
         baseElapsedMs: 0,
         runStartedAtMs: Date.now(),
@@ -346,7 +385,7 @@ export const useBloomStore = create<BloomState>((set, get) => {
       persist({
         mode: 'break',
         status: 'running',
-        durationMinutes: DEFAULT_BREAK_MINUTES,
+        durationMinutes: breakMin,
         durationMs: breakMs,
         elapsedMs: 0,
       });
@@ -355,6 +394,7 @@ export const useBloomStore = create<BloomState>((set, get) => {
     growAnotherGarden: () => {
       const s = get();
       const nextSeed = ((s.gardenSeed * 37 + 19) % 9973) + 11;
+      const nextWeather = pickWeatherForSeed(nextSeed);
       const nextMinutes = s.mode === 'break' ? DEFAULT_FOCUS_MINUTES : s.durationMinutes;
       const nextMs = minutesToMs(nextMinutes);
       set({
@@ -367,6 +407,7 @@ export const useBloomStore = create<BloomState>((set, get) => {
         elapsedMs: 0,
         gardenProgress: 0,
         gardenSeed: nextSeed,
+        weather: nextWeather,
         controlsHidden: false,
         customOpen: false,
         focusPathExpanded: false,
@@ -379,6 +420,7 @@ export const useBloomStore = create<BloomState>((set, get) => {
         durationMs: nextMs,
         elapsedMs: 0,
         gardenSeed: nextSeed,
+        weather: nextWeather,
       });
     },
 

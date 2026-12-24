@@ -6,8 +6,9 @@ import { JAPANESE_THEME } from '../utils/japaneseTheme';
 import { computeGardenGrowth, computePlantProgress } from '../utils/growthMath';
 import { createDriftingPetalGeometry } from './geometries';
 import { POND_CENTER, PlantPlacement, TORII_ANCHOR, groundHeightAt } from './terrain';
+import { HERO_TREE_ANCHORS, WISTERIA_ANCHOR } from './layout';
 import { LIGHTING_CONFIG } from './lightingConfig';
-import { computeMood } from './mood';
+import { computeBreakMood, computeMood } from './mood';
 import { ModelErrorBoundary, useButterflyAsset, useFlyingGullAsset } from './ModelRegistry';
 
 interface EcosystemProps {
@@ -16,6 +17,7 @@ interface EcosystemProps {
   pollinationPulsesRef: React.MutableRefObject<Map<number, number>>;
   reducedMotion: boolean;
   quality: QualityTier;
+  isBreakMode?: boolean;
 }
 
 const BURST_POOL = 24;
@@ -405,7 +407,7 @@ function PerchedBirds({
   const b2Ref = useRef<THREE.Group>(null);
 
   const toriiY = useMemo(() => groundHeightAt(TORII_ANCHOR.x, TORII_ANCHOR.z), []);
-  const sakuraY = useMemo(() => groundHeightAt(-4.25, -2.1), []);
+  const sakuraY = useMemo(() => groundHeightAt(HERO_TREE_ANCHORS[0].x, HERO_TREE_ANCHORS[0].z), []);
 
   useFrame(({ clock }) => {
     const g = computeGardenGrowth(growthRef.current);
@@ -452,10 +454,13 @@ function PerchedBirds({
 
   return (
     <group name="perched-birds">
-      <group ref={b1Ref} position={[TORII_ANCHOR.x + 0.52, toriiY + 2.1, TORII_ANCHOR.z + 0.08]}>
+      <group ref={b1Ref} position={[TORII_ANCHOR.x + 0.56, toriiY + 2.28, TORII_ANCHOR.z + 0.06]}>
         {renderBird('#7A6252', '#EFE8DC')}
       </group>
-      <group ref={b2Ref} position={[-3.9, sakuraY + 1.9, -2.05]}>
+      <group
+        ref={b2Ref}
+        position={[HERO_TREE_ANCHORS[0].x + 0.65, sakuraY + 2.65, HERO_TREE_ANCHORS[0].z + 0.35]}
+      >
         {renderBird('#6A7E8A', '#F2EEE6')}
       </group>
     </group>
@@ -581,6 +586,7 @@ export function Ecosystem({
   pollinationPulsesRef,
   reducedMotion,
   quality,
+  isBreakMode = false,
 }: EcosystemProps) {
   const skyMatRef = useRef<THREE.ShaderMaterial>(null);
   const pollenRef = useRef<THREE.InstancedMesh>(null);
@@ -661,11 +667,13 @@ export function Ecosystem({
     () =>
       Array.from({ length: fireflyCount }, (_, i) => {
         const cluster = i % 3;
-        const cx = cluster === 0 ? POND_CENTER[0] : cluster === 1 ? -3.4 : 0.4;
-        const cz = cluster === 0 ? POND_CENTER[1] : cluster === 1 ? -0.8 : -3.4;
+        const cx =
+          cluster === 0 ? POND_CENTER[0] : cluster === 1 ? HERO_TREE_ANCHORS[0].x + 1.2 : WISTERIA_ANCHOR.x - 0.8;
+        const cz =
+          cluster === 0 ? POND_CENTER[1] : cluster === 1 ? HERO_TREE_ANCHORS[0].z + 0.4 : WISTERIA_ANCHOR.z;
         return {
-          x: cx + (((i * 53) % 100) / 100 - 0.5) * 4.4,
-          z: cz + (((i * 41) % 100) / 100 - 0.5) * 3.4,
+          x: cx + (((i * 53) % 100) / 100 - 0.5) * 4.8,
+          z: cz + (((i * 41) % 100) / 100 - 0.5) * 3.0,
           y: 0.48 + (((i * 23) % 100) / 100) * 1.7,
           phase: i * 1.37,
           speed: 0.65 + (i % 5) * 0.14,
@@ -688,6 +696,7 @@ export function Ecosystem({
         uCloudHighlight: { value: new THREE.Color(m0.cloudHighlight) },
         uSunOpacity: { value: m0.sunOpacity },
         uWarmth: { value: 0 },
+        uNight: { value: 0 },
         uTime: { value: 0 },
       };
     },
@@ -707,7 +716,7 @@ export function Ecosystem({
     const dt = Math.min(delta, 0.05);
     const t = clock.getElapsedTime();
     const g = computeGardenGrowth(growthRef.current);
-    const m = computeMood(growthRef.current);
+    const m = isBreakMode ? computeBreakMood() : computeMood(growthRef.current);
 
     if (skyMatRef.current) {
       skyMatRef.current.uniforms.uZenithColor.value.set(m.skyZenith);
@@ -716,11 +725,17 @@ export function Ecosystem({
       skyMatRef.current.uniforms.uCloudColor.value.set(m.cloudColor);
       skyMatRef.current.uniforms.uCloudHighlight.value.set(m.cloudHighlight);
       skyMatRef.current.uniforms.uSunHaloColor.value.set(m.sunHaloColor);
+      skyMatRef.current.uniforms.uSunCoreColor.value.set(m.sunCoreColor);
       skyMatRef.current.uniforms.uSunOpacity.value = m.sunOpacity;
       skyMatRef.current.uniforms.uSunDir.value
-        .set(LIGHTING_CONFIG.sunDirection.x, m.sunElevation, LIGHTING_CONFIG.sunDirection.z)
+        .set(
+          isBreakMode ? -0.14 : LIGHTING_CONFIG.sunDirection.x,
+          m.sunElevation,
+          LIGHTING_CONFIG.sunDirection.z,
+        )
         .normalize();
       skyMatRef.current.uniforms.uWarmth.value = m.sunOpacity;
+      skyMatRef.current.uniforms.uNight.value = isBreakMode ? 1 : 0;
       skyMatRef.current.uniforms.uTime.value = t;
     }
 
@@ -758,8 +773,8 @@ export function Ecosystem({
     }
 
     if (fireflyRef.current && fireflyMatRef.current) {
-      const ff = Math.max(g.fireflyActivity, m.fireflyGlow);
-      fireflyMatRef.current.opacity = ff * 0.92;
+      const ff = isBreakMode ? 1.1 : Math.max(g.fireflyActivity, m.fireflyGlow);
+      fireflyMatRef.current.opacity = Math.min(1, ff * 0.94);
       fireflyRef.current.visible = ff > 0.04;
       if (ff > 0.04) {
         for (let idx = 0; idx < fireflySeeds.length; idx++) {
@@ -769,7 +784,7 @@ export function Ecosystem({
           const y = f.y + Math.cos(t * f.speed * 0.7 + f.phase) * 0.22;
           const z = f.z + Math.sin(t * f.speed * 0.4 + f.phase * 1.3) * 0.3;
           _dummy.position.set(x, y, z);
-          _dummy.scale.setScalar(Math.max(0.0001, 0.04 * ff * pulse));
+          _dummy.scale.setScalar(Math.max(0.0001, (isBreakMode ? 0.048 : 0.04) * Math.min(1.15, ff) * pulse));
           _dummy.updateMatrix();
           fireflyRef.current.setMatrixAt(idx, _dummy.matrix);
         }
@@ -834,8 +849,13 @@ export function Ecosystem({
             uniform vec3 uCloudHighlight;
             uniform float uSunOpacity;
             uniform float uWarmth;
+            uniform float uNight;
             uniform float uTime;
             varying vec3 vWorldPos;
+
+            float starHash(vec2 p) {
+              return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+            }
 
             void main() {
               vec3 dir = normalize(vWorldPos);
@@ -844,11 +864,28 @@ export function Ecosystem({
               vec3 lowToMid = mix(uHorizonColor, uMidColor, smoothstep(0.02, 0.22, h));
               vec3 col = mix(lowToMid, uZenithColor, smoothstep(0.18, 0.56, h));
 
-              // Atmospheric golden glow aligned strictly with DirectionalLight sunDirection
+              // Quiet moonlit starfield during break sessions (crisp pinpoint stars)
+              if (uNight > 0.01 && h > 0.08) {
+                vec2 starUv = dir.xz / max(0.2, h) * 32.0;
+                vec2 cell = floor(starUv);
+                vec2 f = fract(starUv) - 0.5;
+                float sr = starHash(cell);
+                float offX = (starHash(cell + 17.3) - 0.5) * 0.55;
+                float offY = (starHash(cell + 41.7) - 0.5) * 0.55;
+                float dist = length(f - vec2(offX, offY));
+                float pinpoint = 1.0 - smoothstep(0.02, 0.09, dist);
+                float star = step(0.955, sr) * pinpoint * smoothstep(0.08, 0.28, h);
+                float twinkle = 0.72 + 0.28 * sin(uTime * 1.6 + sr * 40.0);
+                col += vec3(0.86, 0.92, 1.0) * star * 0.85 * twinkle * uNight;
+              }
+
+              // Atmospheric golden sun / cool silver moon glow
               float sunDot = max(0.0, dot(dir, normalize(uSunDir)));
-              float wideGlow = pow(sunDot, 11.0) * (0.34 + uWarmth * 0.16) * uSunOpacity;
-              float innerHalo = pow(sunDot, 64.0) * 0.62 * uSunOpacity;
-              float sunDisc = smoothstep(0.99945, 0.99982, sunDot) * uSunOpacity;
+              float wideGlow = pow(sunDot, mix(11.0, 16.0, uNight)) * (0.34 + uWarmth * 0.16) * uSunOpacity;
+              float innerHalo = pow(sunDot, mix(64.0, 48.0, uNight)) * mix(0.62, 0.45, uNight) * uSunOpacity;
+              float discEdge0 = mix(0.99945, 0.99905, uNight);
+              float discEdge1 = mix(0.99982, 0.99955, uNight);
+              float sunDisc = smoothstep(discEdge0, discEdge1, sunDot) * uSunOpacity;
               float horizonFade = smoothstep(0.01, 0.09, h);
 
               col = mix(col, uSunHaloColor, clamp(wideGlow * 0.75, 0.0, 0.62));
@@ -863,7 +900,7 @@ export function Ecosystem({
               float w3 = cos(cuv.x * 3.7 + cuv.y * 2.2 - 0.8) * 0.5 + 0.5;
               float cloudThreshold = mix(0.32, 0.58, uSunOpacity);
               float cloudShape = smoothstep(cloudThreshold, cloudThreshold + 0.28, w1 * 0.52 + w2 * 0.32 + w3 * 0.16);
-              float cloudMask = cloudShape * smoothstep(0.05, 0.2, h) * smoothstep(0.84, 0.28, h);
+              float cloudMask = cloudShape * smoothstep(0.05, 0.2, h) * (1.0 - smoothstep(0.28, 0.84, h));
               vec3 cloudCol = mix(uCloudColor, uCloudHighlight, pow(sunDot, 3.0) * 0.85 * uSunOpacity);
               col = mix(col, cloudCol, cloudMask * mix(0.55, 0.38, uSunOpacity));
 

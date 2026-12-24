@@ -54,10 +54,10 @@ export const WATERFALL_POS: [number, number] = [POND_CENTER[0], POND_CENTER[1]];
 export const MAIN_STREAM_POINTS: [number, number][] = [];
 export const TRIBUTARY_STREAM_POINTS: [number, number][] = [];
 
-/** Two deliberate, asymmetric foreground flower beds keeping center lawn & path open */
+/** Two deliberate, asymmetric flower beds framing the wide lake banks */
 export const PLANTING_BEDS: PlantingBed[] = [
-  { x: -3.2, z: 1.5, rx: 1.35, rz: 0.85, rot: 0.2 },
-  { x: 4.9, z: 0.8, rx: 1.25, rz: 0.85, rot: -0.18 },
+  { x: -4.8, z: 2.35, rx: 1.45, rz: 0.85, rot: 0.18 },
+  { x: 5.4, z: 1.95, rx: 1.35, rz: 0.82, rot: -0.22 },
 ];
 
 export function streamDistance(_x: number, _z: number): number {
@@ -74,73 +74,73 @@ function smoothBump(x: number, z: number, cx: number, cz: number, rx: number, rz
 }
 
 /**
- * Continuous sculpted Japanese hill-garden (tsukiyama) heightfield.
- * Combines gentle rolling valley contours, soft raised earthen mounds beneath
- * major landmarks (Pagoda, East Cottage, Sakura, Maple), subtle pond basin &
- * bank lip, and an undulating background valley saddle framing distant mountains.
+ * Continuous sculpted Japanese hill-garden (tsukiyama) heightfield for Lake View.
+ * Gentle foreground approach sloping smoothly into the wide central lake basin,
+ * subtle right hillside terrace beneath the Pagoda, left village slope beneath
+ * the Tea Shop & Cottage, and an undulating misty valley saddle behind center.
  */
 export function groundHeightAt(x: number, z: number): number {
-  // Multi-octave organic rolling valley motion (restrained in the central walk)
   const gentleRoll =
-    Math.sin(x * 0.21 + 0.35) * Math.cos(z * 0.19 - 0.25) * 0.14 +
-    Math.cos(x * 0.12 - z * 0.14 + 0.8) * 0.11 +
-    Math.sin(x * 0.46 - z * 0.38 + 1.1) * 0.048;
+    Math.sin(x * 0.21 + 0.35) * Math.cos(z * 0.19 - 0.25) * 0.13 +
+    Math.cos(x * 0.12 - z * 0.14 + 0.8) * 0.1 +
+    Math.sin(x * 0.44 - z * 0.36 + 1.1) * 0.04;
 
-  // Softly dampen excessive roll right across the serene foreground lawn
-  const centerCalm = smoothBump(x, z, -0.4, 0.8, 3.6, 3.4, 1);
-  let h = gentleRoll * (1 - centerCalm * 0.45);
+  // Keep the wide central lake basin & near approach calm and natural
+  const centerCalm = smoothBump(x, z, POND_CENTER[0], POND_CENTER[1] + 1.1, 6.2, 4.4, 1);
+  let h = gentleRoll * (1 - centerCalm * 0.62);
 
-  // Intentional tsukiyama raised ground beneath approved architectural & tree landmarks
-  h += smoothBump(x, z, PAGODA_ANCHOR.x, PAGODA_ANCHOR.z, 5.4, 4.8, 0.72);
-  h += smoothBump(x, z, VILLAGE_HOUSES[0].x, VILLAGE_HOUSES[0].z, 3.8, 3.4, 0.34);
-  h += smoothBump(x, z, VILLAGE_HOUSES[1].x, VILLAGE_HOUSES[1].z, 4.4, 4.0, 0.46);
-  h += smoothBump(x, z, HERO_TREE_ANCHORS[0].x, HERO_TREE_ANCHORS[0].z, 2.6, 2.4, 0.22);
-  h += smoothBump(x, z, HERO_TREE_ANCHORS[1].x, HERO_TREE_ANCHORS[1].z, 3.2, 3.0, 0.28);
-  h += smoothBump(x, z, HERO_TREE_ANCHORS[2].x, HERO_TREE_ANCHORS[2].z, 3.4, 3.2, 0.34);
-  h += smoothBump(x, z, WISTERIA_ANCHOR.x, WISTERIA_ANCHOR.z, 2.2, 2.0, 0.12);
+  // Intentional tsukiyama raised ground beneath Lake View architectural & tree landmarks
+  h += smoothBump(x, z, PAGODA_ANCHOR.x, PAGODA_ANCHOR.z, 5.8, 5.2, 0.82);
+  h += smoothBump(x, z, VILLAGE_HOUSES[0].x, VILLAGE_HOUSES[0].z, 3.8, 3.4, 0.36);
+  h += smoothBump(x, z, VILLAGE_HOUSES[1].x, VILLAGE_HOUSES[1].z, 4.6, 4.0, 0.56);
+  h += smoothBump(x, z, HERO_TREE_ANCHORS[0].x, HERO_TREE_ANCHORS[0].z, 3.0, 2.8, 0.22);
+  h += smoothBump(x, z, HERO_TREE_ANCHORS[1].x, HERO_TREE_ANCHORS[1].z, 3.4, 3.2, 0.36);
+  h += smoothBump(x, z, HERO_TREE_ANCHORS[2].x, HERO_TREE_ANCHORS[2].z, 3.2, 2.8, 0.24);
+  h += smoothBump(x, z, WISTERIA_ANCHOR.x, WISTERIA_ANCHOR.z, 2.4, 2.1, 0.16);
 
-  // Undulating background hillside with gentle valley saddle behind center/pond
-  // so distant mountain silhouettes breathe cleanly across the horizon.
+  // Undulating background hillside with valley saddle behind center/torii
   if (z < -5.2) {
     const tRise = Math.min(1, (-z - 5.2) / 3.8);
     const sRise = tRise * tRise * (3 - 2 * tRise);
-    const valleySaddle = 0.56 + 0.44 * Math.min(1, Math.abs(x - 0.6) / 13.5);
+    const valleySaddle = 0.54 + 0.46 * Math.min(1, Math.abs(x - 1.2) / 14.0);
     const ridgeWave =
-      Math.sin(x * 0.13 + 0.65) * 0.48 +
+      Math.sin(x * 0.13 + 0.65) * 0.45 +
       Math.cos(x * 0.24 - 0.9) * 0.22 +
       Math.sin(x * 0.08 - 0.3) * 0.35;
-    h += sRise * (0.48 * valleySaddle + Math.max(-0.22, ridgeWave * 0.32));
+    h += sRise * (0.48 * valleySaddle + Math.max(-0.22, ridgeWave * 0.3));
 
-    if (z < -8.8) {
-      const deep = Math.min(1, (-z - 8.8) / 12.5);
+    if (z < -9.2) {
+      const deep = Math.min(1, (-z - 9.2) / 13.0);
       const deepCurve = Math.pow(deep, 1.18);
-      h += deepCurve * (1.85 * valleySaddle + ridgeWave * 0.55);
-      // Taper gently beyond z = -23 so distant mountain silhouettes read crisply above the ridge
-      if (z < -23) {
-        const drop = Math.min(1, (-z - 23) / 14);
+      h += deepCurve * (1.85 * valleySaddle + ridgeWave * 0.5);
+      if (z < -24) {
+        const drop = Math.min(1, (-z - 24) / 14);
         h -= drop * drop * 2.2;
       }
     }
   }
 
-  // Natural enveloping side valley shoulders (left & right framing slopes)
-  const distX = Math.max(0, Math.abs(x) - 7.4);
+  // Enveloping side valley shoulders so camera pullbacks never expose flat edges
+  const distX = Math.max(0, Math.abs(x) - 8.8);
   if (distX > 0) {
-    const sideCurve = Math.min(1, distX / 11.5);
-    const sideWave = 0.85 + Math.sin(z * 0.19 + (x > 0 ? 1.2 : -0.7)) * 0.22;
-    h += Math.pow(sideCurve, 1.32) * 2.55 * sideWave;
+    const sideCurve = Math.min(1, distX / 12.0);
+    const sideWave = 0.86 + Math.sin(z * 0.18 + (x > 0 ? 1.2 : -0.7)) * 0.22;
+    h += Math.pow(sideCurve, 1.32) * 2.65 * sideWave;
   }
 
-  // Standalone pond basin dip + subtle mossy north-east rim bank
+  // Organic wide lake basin carve (subtle irregular shoreline undulation)
   const pdx = (x - POND_CENTER[0]) / POND_RX;
   const pdz = (z - POND_CENTER[1]) / POND_RZ;
-  const pondDist = Math.hypot(pdx, pdz);
-  const pondDip = pondDist < 1.26 ? -0.34 * Math.pow(Math.max(0, 1 - pondDist / 1.26), 1.35) : 0;
+  const angle = Math.atan2(pdz, pdx);
+  const shoreWarp = 1 + Math.sin(angle * 3 + 0.6) * 0.07 + Math.cos(angle * 5 - 1.1) * 0.04;
+  const pondDist = Math.hypot(pdx, pdz) / shoreWarp;
+  const pondDip = pondDist < 1.22 ? -0.44 * Math.pow(Math.max(0, 1 - pondDist / 1.22), 1.25) : 0;
+
   let bankLip = 0;
-  if (pondDist >= 0.96 && pondDist <= 1.75) {
-    const bankT = Math.sin(((pondDist - 0.96) / 0.79) * Math.PI);
-    const northEastWeight = THREE_CLAMP((pdx * 0.45 - pdz * 0.65 + 0.35), 0, 1);
-    bankLip = bankT * 0.11 * northEastWeight;
+  if (pondDist >= 0.96 && pondDist <= 1.65) {
+    const bankT = Math.sin(((pondDist - 0.96) / 0.69) * Math.PI);
+    const northWeight = THREE_CLAMP(-pdz * 0.55 + 0.45, 0, 1);
+    bankLip = bankT * 0.09 * northWeight;
   }
 
   return h + pondDip + bankLip;
@@ -360,14 +360,14 @@ export function buildGardenLayoutV2(
     });
   }
 
-  // 2. Six restrained low garden shrubs anchoring corners & pergola
+  // 2. Six restrained low garden shrubs anchoring corners & wisteria arbor
   const shrubAnchors: [number, number, number][] = [
-    [-5.0, -0.8, 0.96],
-    [-4.8, 1.4, 0.88],
-    [4.95, -0.45, 0.92],
-    [5.35, 1.8, 0.86],
-    [-4.8, -4.4, 0.98],
-    [4.4, -4.6, 0.95],
+    [-6.6, 2.2, 0.96],
+    [-6.2, -2.0, 0.92],
+    [6.9, 1.4, 0.92],
+    [7.4, -2.2, 0.94],
+    [-4.8, -5.0, 0.94],
+    [4.4, -6.2, 0.92],
   ];
 
   const shrubs: ShrubPlacement[] = shrubAnchors.map(([sx, sz, sc], idx) => {
@@ -386,17 +386,17 @@ export function buildGardenLayoutV2(
     };
   });
 
-  // 3. Nine subtle woodland fern rosettes tucked beside rocks, wisteria, pagoda slope & pond rim
+  // 3. Nine subtle woodland fern rosettes tucked beside rocks, wisteria, pagoda slope & lake rim
   const fernAnchors: [number, number, number][] = [
-    [-4.4, -1.2, 0.88],
-    [-3.6, 0.35, 0.82],
-    [0.5, -3.75, 0.84],
-    [4.15, -3.4, 0.88],
-    [4.4, -1.9, 0.82],
-    [5.4, 2.4, 0.85],
-    [-5.55, -3.85, 0.86],
-    [5.95, -2.95, 0.84],
-    [-3.35, -5.25, 0.8],
+    [-4.6, 1.6, 0.88],
+    [-4.2, -1.35, 0.84],
+    [-1.4, -1.2, 0.82],
+    [3.8, -1.45, 0.86],
+    [5.8, -0.1, 0.82],
+    [5.2, 2.4, 0.86],
+    [-6.2, -4.8, 0.88],
+    [7.2, -4.2, 0.85],
+    [4.2, -7.2, 0.82],
   ];
   const ferns: FernPlacement[] = fernAnchors.map(([fx, fz, sc], i) => ({
     x: fx,
@@ -407,30 +407,33 @@ export function buildGardenLayoutV2(
     delay: (i / fernAnchors.length) * 0.38,
   }));
 
-  // 4. Flat, low mossy boulders strictly framing the standalone pond edge (NO waterfall cliffs)
+  // 4. Flat, low mossy boulders framing the wide irregular lake shoreline
   const rocks: RockPlacement[] = [];
   const rockCols = ['#8B8E82', '#7E8275', '#9A9B8E', '#747A6D'];
-  const pondRockAngles = [-2.55, -2.18, -1.85, -1.42, -1.05, -0.68, -0.35, 0.08, 0.42, 2.75];
+  const pondRockAngles = [-2.95, -2.55, -2.18, -1.85, -1.15, -0.82, -0.42, -0.05, 0.32, 0.78, 2.22, 2.68];
   pondRockAngles.forEach((ang, idx) => {
-    const rx = POND_CENTER[0] + Math.cos(ang) * (POND_RX + 0.08 + (idx % 2) * 0.14);
-    const rz = POND_CENTER[1] + Math.sin(ang) * (POND_RZ + 0.08 + (idx % 3) * 0.1);
-    if (Math.hypot(rx - BRIDGE_ANCHOR.x, rz - BRIDGE_ANCHOR.z) < 0.95) return;
+    const warp = 1 + Math.sin(ang * 3 + 0.6) * 0.06 + Math.cos(ang * 5 - 1.1) * 0.03;
+    const rx = POND_CENTER[0] + Math.cos(ang) * (POND_RX * warp + 0.1 + (idx % 2) * 0.14);
+    const rz = POND_CENTER[1] + Math.sin(ang) * (POND_RZ * warp + 0.08 + (idx % 3) * 0.1);
+    // Keep stepping-stone bridge landings unobstructed
+    if (Math.hypot(rx - -0.39, rz - 2.53) < 0.85) return;
+    if (Math.hypot(rx - 1.19, rz - -1.53) < 0.85) return;
     rocks.push({
       x: rx,
       y: groundHeightAt(rx, rz),
       z: rz,
-      sx: 0.42 + (idx % 3) * 0.14,
-      sy: 0.14 + (idx % 2) * 0.07,
-      sz: 0.36 + (idx % 3) * 0.12,
+      sx: 0.44 + (idx % 3) * 0.16,
+      sy: 0.15 + (idx % 2) * 0.08,
+      sz: 0.38 + (idx % 3) * 0.12,
       rotY: rng() * Math.PI * 2,
       colorHex: rockCols[idx % rockCols.length],
     });
   });
 
-  // Two subtle low accent stones near the foreground path entry & wisteria
+  // Two subtle low accent stones near the foreground entry & wisteria arbor
   [
-    [-3.65, 1.85, 0.46, 0.16, 0.38],
-    [-4.85, -0.05, 0.52, 0.19, 0.42],
+    [-3.15, 4.15, 0.48, 0.18, 0.38],
+    [6.1, -0.25, 0.52, 0.2, 0.42],
   ].forEach(([rx, rz, sx, sy, sz], i) => {
     rocks.push({
       x: rx,
@@ -444,25 +447,24 @@ export function buildGardenLayoutV2(
     });
   });
 
-  // 5. Sparse, calm meadow grass tufts (leaving wide open green negative space!)
+  // 5. Sparse, calm meadow grass tufts (leaving wide open negative space!)
   const grass: GrassInstanceV2[] = [];
   for (let i = 0; i < grassCount; i++) {
     let x: number;
     let z: number;
-    if (i < grassCount * 0.36) {
+    if (i < grassCount * 0.34) {
       const bed = PLANTING_BEDS[i % PLANTING_BEDS.length];
       const ang = rng() * Math.PI * 2;
       const rad = 0.4 + rng() * 0.72;
       x = bed.x + Math.cos(ang) * bed.rx * rad;
       z = bed.z + Math.sin(ang) * bed.rz * rad;
     } else {
-      x = (rng() - 0.5) * 16.5;
-      z = -6.5 + rng() * 10.2;
+      x = (rng() - 0.5) * 20.0;
+      z = -7.5 + rng() * 13.5;
     }
-    if (isInsideWater(x, z, 0.25)) continue;
-    if (isOnPath(x, z, 0.32)) continue;
-    // Keep foreground-center open meadow lawn deliberately serene and manicured
-    if (x > -1.35 && x < 2.2 && z > -0.6 && z < 2.6 && rng() < 0.72) continue;
+    if (isInsideWater(x, z, 0.28)) continue;
+    if (isOnPath(x, z, 0.38)) continue;
+    if (x > -2.6 && x < 2.2 && z > 2.2 && z < 5.8 && rng() < 0.74) continue;
 
     grass.push({
       x,
@@ -481,10 +483,10 @@ export function buildGardenLayoutV2(
   // 6. Sparse fallen sakura petals & subtle wildflower dots
   const florets: FloretInstanceV2[] = [];
   for (let i = 0; i < floretCount; i++) {
-    const x = (rng() - 0.5) * 14.0;
-    const z = -5.5 + rng() * 8.5;
-    if (isInsideWater(x, z, 0.25)) continue;
-    if (isOnPath(x, z, 0.28)) continue;
+    const x = (rng() - 0.5) * 16.0;
+    const z = -6.0 + rng() * 10.5;
+    if (isInsideWater(x, z, 0.28)) continue;
+    if (isOnPath(x, z, 0.32)) continue;
     const isPetal = rng() < 0.52;
     florets.push({
       x,
@@ -499,7 +501,7 @@ export function buildGardenLayoutV2(
     });
   }
 
-  // 7. Approved Hero Trees synced from layout.ts (2 Sakura, 1 Maple, 2 framing Black Pines)
+  // 7. Approved Hero Trees synced from layout.ts (hero sakura left, maple right, valley sakura, 2 outer pines)
   const trees: TreePlacement[] = HERO_TREE_ANCHORS.map((t) => ({
     x: t.x,
     y: groundHeightAt(t.x, t.z),
@@ -528,14 +530,14 @@ export function buildGardenLayoutV2(
     phase: ph,
   }));
 
-  // 9. Mist-veiled distant hillside forest (sparse, open sky above center ridge & pagoda!)
+  // 9. Mist-veiled distant hillside forest (clear sky silhouette directly behind right-hill Pagoda!)
   const bgTrees: BackgroundHillTree[] = [];
   const bgCount = quality === 'low' ? 12 : 16;
   for (let i = 0; i < bgCount; i++) {
-    const x = -20 + (i / (bgCount - 1)) * 40 + (rng() - 0.5) * 1.1;
-    // Leave clean sky negative space directly behind the primary Pagoda focal silhouette
-    if (x > -6.4 && x < -2.6) continue;
-    const z = -14.2 - rng() * 4.2;
+    const x = -22 + (i / (bgCount - 1)) * 44 + (rng() - 0.5) * 1.1;
+    // Leave clean breathing sky behind the Pagoda (x = 6.0)
+    if (x > 3.6 && x < 8.4) continue;
+    const z = -14.6 - rng() * 4.5;
     const kind: BackgroundHillTree['kind'] =
       i === 2 ? 'sakura' : i === bgCount - 3 ? 'maple' : i % 3 === 0 ? 'pine' : 'cedar';
     const colorHex =
@@ -556,14 +558,16 @@ export function buildGardenLayoutV2(
     });
   }
 
-  // 10. Lily pads & sacred lotus blooms resting on the standalone Koi Pond
+  // 10. Lily pads & sacred lotus blooms resting gracefully across both sides of the wide lake
   const lilyPads = [
-    { x: POND_CENTER[0] - 0.78, z: POND_CENTER[1] - 0.16, scale: 0.28, rotY: 0.6, hasBloom: true },
-    { x: POND_CENTER[0] + 0.68, z: POND_CENTER[1] + 0.34, scale: 0.26, rotY: 2.2, hasBloom: true },
-    { x: POND_CENTER[0] - 0.18, z: POND_CENTER[1] + 0.62, scale: 0.22, rotY: 4.0, hasBloom: true },
-    { x: POND_CENTER[0] + 0.9, z: POND_CENTER[1] - 0.36, scale: 0.24, rotY: 1.4, hasBloom: false },
-    { x: POND_CENTER[0] + 1.18, z: POND_CENTER[1] + 0.08, scale: 0.2, rotY: 3.1, hasBloom: false },
-    { x: POND_CENTER[0] - 0.48, z: POND_CENTER[1] + 0.38, scale: 0.18, rotY: 5.0, hasBloom: false },
+    { x: POND_CENTER[0] - 2.35, z: POND_CENTER[1] - 0.15, scale: 0.3, rotY: 0.6, hasBloom: true },
+    { x: POND_CENTER[0] - 1.62, z: POND_CENTER[1] + 0.58, scale: 0.27, rotY: 2.2, hasBloom: true },
+    { x: POND_CENTER[0] - 1.95, z: POND_CENTER[1] - 0.55, scale: 0.22, rotY: 4.0, hasBloom: false },
+    { x: POND_CENTER[0] + 1.85, z: POND_CENTER[1] + 0.42, scale: 0.28, rotY: 1.4, hasBloom: true },
+    { x: POND_CENTER[0] + 2.55, z: POND_CENTER[1] - 0.22, scale: 0.24, rotY: 3.1, hasBloom: false },
+    { x: POND_CENTER[0] + 2.95, z: POND_CENTER[1] + 0.28, scale: 0.21, rotY: 5.0, hasBloom: true },
+    { x: POND_CENTER[0] - 2.85, z: POND_CENTER[1] + 0.25, scale: 0.24, rotY: 0.9, hasBloom: false },
+    { x: POND_CENTER[0] + 1.42, z: POND_CENTER[1] - 0.56, scale: 0.2, rotY: 2.7, hasBloom: false },
   ];
 
   return {

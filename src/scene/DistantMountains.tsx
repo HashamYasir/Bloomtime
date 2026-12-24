@@ -3,11 +3,12 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { QualityTier } from '../utils/detectSoftwareGl';
 import { LIGHTING_CONFIG } from './lightingConfig';
-import { computeMood } from './mood';
+import { computeBreakMood, computeMood } from './mood';
 
 interface DistantMountainsProps {
   growthRef: React.MutableRefObject<number>;
   quality: QualityTier;
+  isBreakMode?: boolean;
 }
 
 type MountainRangeSpec = (typeof LIGHTING_CONFIG.mountains.ranges)[number];
@@ -59,7 +60,7 @@ const MOUNTAIN_FRAGMENT = `
     body = mix(body, uSunScatterColor, clamp(crestLight * 0.55, 0.0, 0.6));
 
     // Pooling valley floor mist blending ridges smoothly into garden hills & sky
-    float lowerMist = smoothstep(0.48, 0.0, vElev) * (0.44 + uHazeStrength * 0.32);
+    float lowerMist = (1.0 - smoothstep(0.0, 0.48, vElev)) * (0.44 + uHazeStrength * 0.32);
     vec3 finalCol = mix(body, uMistColor, clamp(lowerMist + uHazeStrength * 0.42, 0.0, 0.92));
 
     gl_FragColor = vec4(finalCol, 1.0);
@@ -121,7 +122,7 @@ function buildMountainRidgeGeometry(spec: MountainRangeSpec, segments: number): 
  * Layered distant Japanese mountain silhouettes (shakkei — borrowed scenery)
  * tuned to the centralized golden-hour palette with sun-azimuth scattering.
  */
-export function DistantMountains({ growthRef, quality }: DistantMountainsProps) {
+export function DistantMountains({ growthRef, quality, isBreakMode = false }: DistantMountainsProps) {
   const matRefs = useRef<(THREE.ShaderMaterial | null)[]>([]);
 
   const mistM = useMemo(() => new THREE.Color(LIGHTING_CONFIG.fog.colorMorning), []);
@@ -164,13 +165,18 @@ export function DistantMountains({ growthRef, quality }: DistantMountainsProps) 
 
   useFrame(() => {
     const p = growthRef.current;
-    const m = computeMood(p);
+    const m = isBreakMode ? computeBreakMood() : computeMood(p);
     tmpMist.set(m.fogColor);
     tmpScatter.set(m.mountainScatter);
     for (let i = 0; i < rangeAssets.length; i++) {
       const ra = rangeAssets[i];
-      ra.uniforms.uBaseColor.value.copy(ra.baseM).lerp(ra.baseB, p).lerp(tmpMist, m.mountainHazeBoost * 0.45);
-      ra.uniforms.uRidgeColor.value.copy(ra.ridgeM).lerp(ra.ridgeB, p).lerp(tmpMist, m.mountainHazeBoost * 0.55);
+      if (isBreakMode) {
+        ra.uniforms.uBaseColor.value.set('#22304C').lerp(tmpMist, 0.35);
+        ra.uniforms.uRidgeColor.value.set('#2E4062').lerp(tmpMist, 0.38);
+      } else {
+        ra.uniforms.uBaseColor.value.copy(ra.baseM).lerp(ra.baseB, p).lerp(tmpMist, m.mountainHazeBoost * 0.45);
+        ra.uniforms.uRidgeColor.value.copy(ra.ridgeM).lerp(ra.ridgeB, p).lerp(tmpMist, m.mountainHazeBoost * 0.55);
+      }
       ra.uniforms.uMistColor.value.copy(tmpMist);
       ra.uniforms.uSunScatterColor.value.copy(tmpScatter);
       ra.uniforms.uHazeStrength.value = Math.min(0.95, ra.spec.hazeStrength + m.mountainHazeBoost);

@@ -15,8 +15,10 @@ export interface FocusPathData {
   steps: FocusStep[];
 }
 
+export type WeatherMode = 'clear' | 'rain' | 'snow';
+
 export interface PersistedSession {
-  version: 1 | 2 | 3 | 4;
+  version: 1 | 2 | 3 | 4 | 5;
   mode: TimerMode;
   status: TimerStatus;
   durationMinutes: number;
@@ -29,9 +31,13 @@ export interface PersistedSession {
   qualityMode: QualityMode;
   focusPath: FocusPathData;
   savedAtMs?: number;
+  weather?: WeatherMode;
+  breakDurationMinutes?: number;
+  notificationsEnabled?: boolean;
 }
 
 export const PRESET_DURATIONS_MIN = [15, 25, 45, 60] as const;
+export const BREAK_DURATION_OPTIONS = [5, 10, 15] as const;
 export const DEFAULT_FOCUS_MINUTES = 25;
 export const DEFAULT_BREAK_MINUTES = 5;
 export const MIN_CUSTOM_MINUTES = 1;
@@ -39,6 +45,17 @@ export const MAX_CUSTOM_MINUTES = 180;
 export const MAX_FOCUS_STEPS = 3;
 export const RUNNING_RESUME_MAX_GAP_MS = 10 * 60 * 1000;
 export const SAVE_INTERVAL_MS = 5000;
+
+export function pickWeatherForSeed(seed: number): WeatherMode {
+  const n = Math.abs(Math.floor(Number.isFinite(seed) ? seed : 108)) % 10;
+  if (n <= 5) return 'clear';
+  if (n <= 8) return 'rain';
+  return 'snow';
+}
+
+export function isValidWeatherMode(val: unknown): val is WeatherMode {
+  return val === 'clear' || val === 'rain' || val === 'snow';
+}
 
 export function createEmptyFocusPath(): FocusPathData {
   return { task: '', steps: [] };
@@ -160,7 +177,11 @@ export function deserializeSession(
     const parsed = JSON.parse(raw) as Partial<PersistedSession>;
     if (
       !parsed ||
-      (parsed.version !== 1 && parsed.version !== 2 && parsed.version !== 3 && parsed.version !== 4)
+      (parsed.version !== 1 &&
+        parsed.version !== 2 &&
+        parsed.version !== 3 &&
+        parsed.version !== 4 &&
+        parsed.version !== 5)
     ) {
       return null;
     }
@@ -240,9 +261,20 @@ export function deserializeSession(
       ? parsed.qualityMode
       : 'auto';
     const focusPath = sanitizeFocusPath(parsed.focusPath);
+    const weather: WeatherMode = isValidWeatherMode(parsed.weather)
+      ? parsed.weather
+      : pickWeatherForSeed(gardenSeed);
+    const breakDurationMinutes =
+      parsed.breakDurationMinutes === 5 ||
+      parsed.breakDurationMinutes === 10 ||
+      parsed.breakDurationMinutes === 15
+        ? parsed.breakDurationMinutes
+        : DEFAULT_BREAK_MINUTES;
+    const notificationsEnabled =
+      typeof parsed.notificationsEnabled === 'boolean' ? parsed.notificationsEnabled : false;
 
     return {
-      version: 4,
+      version: 5,
       mode,
       status: restoredStatus,
       durationMinutes,
@@ -255,6 +287,9 @@ export function deserializeSession(
       qualityMode,
       focusPath,
       savedAtMs: restoredStatus === 'running' ? nowMs : savedAtMs,
+      weather,
+      breakDurationMinutes,
+      notificationsEnabled,
     };
   } catch {
     return null;

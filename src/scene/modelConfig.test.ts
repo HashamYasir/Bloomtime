@@ -13,9 +13,11 @@ import {
   selectSpacedIndices,
 } from './modelPaths';
 
-test('active model paths reference exact 12 active files under /models/', () => {
-  assert.equal(ACTIVE_MODEL_PATHS.length, 12);
+test('active model paths reference exact 14 active files under /models/', () => {
+  assert.equal(ACTIVE_MODEL_PATHS.length, 14);
   assert.ok(ACTIVE_MODEL_PATHS.includes('/models/Pragoda.glb'));
+  assert.ok(ACTIVE_MODEL_PATHS.includes('/models/tori_gate.glb'));
+  assert.ok(ACTIVE_MODEL_PATHS.includes('/models/grass_opt.glb'));
   assert.ok(!ACTIVE_MODEL_PATHS.includes('/models/Pine_Tree.glb' as never));
   assert.ok(!ACTIVE_MODEL_PATHS.includes('/models/House_1.glb' as never));
   assert.ok(!ACTIVE_MODEL_PATHS.includes('/models/House_2.glb' as never));

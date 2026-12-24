@@ -37,6 +37,8 @@ interface ControlDockProps {
   onResume: () => void;
   onReset: () => void;
   onToggleControlsHidden: () => void;
+  idleFaded?: boolean;
+  onRevealControls?: () => void;
 }
 
 const STONE_SHAPES = [
@@ -220,6 +222,7 @@ interface FocusPathGardenProps {
   onToggleStep: (id: string) => void;
   onRemoveStep: (id: string) => void;
   onClear: () => void;
+  gardenProgress: number;
   compact?: boolean;
 }
 
@@ -236,6 +239,7 @@ function FocusPathGarden({
   onToggleStep,
   onRemoveStep,
   onClear,
+  gardenProgress,
   compact = false,
 }: FocusPathGardenProps) {
   const [stepInput, setStepInput] = useState('');
@@ -269,7 +273,7 @@ function FocusPathGarden({
         aria-expanded={expanded}
         aria-controls="inline-focus-path-body"
         data-testid="focus-path-toggle"
-        className="flex min-h-[38px] w-full items-center justify-between gap-2.5 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-[#EFECE2]/65"
+        className="flex min-h-[44px] w-full items-center justify-between gap-2.5 rounded-xl px-2 py-1 text-left transition-colors hover:bg-black/[0.04]"
       >
         <span className="min-w-0 truncate text-[12px] font-medium text-[#364739]">
           {!expanded && focusPath.task.trim().length > 0 ? focusPath.task.trim() : 'Focus Path'}
@@ -387,7 +391,11 @@ function FocusPathGarden({
                       label={step?.text}
                       done={step?.done}
                       empty={!step}
-                      rewardText={REWARD_CAPTIONS[slotIdx]}
+                      rewardText={
+                        slotIdx === 2 && step?.done && gardenProgress < 0.18
+                          ? 'Lotus awaits water'
+                          : REWARD_CAPTIONS[slotIdx]
+                      }
                       onClick={step ? () => onToggleStep(step.id) : focusAddInput}
                       onRemove={step ? () => onRemoveStep(step.id) : undefined}
                     />
@@ -474,9 +482,12 @@ export function ControlDock({
   onResume,
   onReset,
   onToggleControlsHidden,
+  idleFaded = false,
+  onRevealControls,
 }: ControlDockProps) {
   const [customInput, setCustomInput] = useState(String(durationMinutes));
   const [customError, setCustomError] = useState<string | null>(null);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -486,6 +497,12 @@ export function ControlDock({
       window.setTimeout(() => inputRef.current?.focus(), 40);
     }
   }, [customOpen, durationMinutes]);
+
+  useEffect(() => {
+    if (status !== 'running' && status !== 'paused') {
+      setConfirmResetOpen(false);
+    }
+  }, [status]);
 
   const remainingMs = computeRemainingMs(elapsedMs, durationMs);
   const progressRatio = durationMs > 0 ? Math.min(1, Math.max(0, elapsedMs / durationMs)) : 0;
@@ -510,8 +527,8 @@ export function ControlDock({
   // IDLE LANDING STATE
   if (status === 'idle') {
     return (
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center px-3 pb-[max(1.85rem,calc(env(safe-area-inset-bottom)+1.5rem))] lg:items-start lg:px-6 lg:pb-[max(2.1rem,calc(env(safe-area-inset-bottom)+1.5rem))] [@media(max-height:520px)]:inset-y-0 [@media(max-height:520px)]:left-auto [@media(max-height:520px)]:right-0 [@media(max-height:520px)]:w-[268px] [@media(max-height:520px)]:justify-center [@media(max-height:520px)]:px-3 [@media(max-height:520px)]:py-2">
-        <div className="pointer-events-auto botanical-surface w-full max-w-[400px] max-h-[35dvh] overflow-y-auto overflow-x-hidden rounded-[22px] p-3.5 sm:max-h-[42dvh] sm:p-4 lg:max-h-[calc(100dvh-6rem)] lg:rounded-[24px] lg:p-5 [@media(max-height:520px)]:max-h-[calc(100dvh-2.2rem)] [@media(max-height:520px)]:max-w-none [@media(max-height:520px)]:rounded-[20px] [@media(max-height:520px)]:p-3">
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center px-3 pb-[max(1.85rem,calc(env(safe-area-inset-bottom)+1.5rem))] lg:items-start lg:px-6 lg:pb-[max(2.1rem,calc(env(safe-area-inset-bottom)+1.5rem))] [@media(max-height:520px)]:inset-y-0 [@media(max-height:520px)]:left-auto [@media(max-height:520px)]:right-0 [@media(max-height:520px)]:w-[286px] [@media(max-height:520px)]:justify-center [@media(max-height:520px)]:px-3 [@media(max-height:520px)]:py-2">
+        <div className="pointer-events-auto botanical-surface w-full max-w-[400px] max-h-[44dvh] overflow-y-auto overflow-x-hidden rounded-[22px] p-3 sm:max-h-[42dvh] sm:p-4 lg:max-h-[calc(100dvh-6rem)] lg:rounded-[24px] lg:p-5 [@media(max-height:520px)]:max-h-[calc(100dvh-2.2rem)] [@media(max-height:520px)]:max-w-none [@media(max-height:520px)]:rounded-[20px] [@media(max-height:520px)]:p-3">
           <div className="flex flex-col items-center text-center">
             <p className="text-[11px] font-medium text-[#5A6B5C] sm:text-[11.5px] [@media(max-height:520px)]:hidden">
               Choose a focus duration to awaken the sanctuary.
@@ -540,10 +557,10 @@ export function ControlDock({
                   onClick={() => onSelectDuration(min)}
                   aria-pressed={active}
                   aria-label={`${min} min`}
-                  className={`min-h-[34px] flex-1 rounded-lg px-0.5 text-[10.5px] font-medium transition-colors whitespace-nowrap shrink-0 sm:min-h-[36px] sm:px-2 sm:text-[12px] [@media(max-height:520px)]:min-h-[30px] [@media(max-height:520px)]:text-[10.5px] ${
+                  className={`min-h-[40px] flex-1 rounded-lg px-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 sm:min-h-[44px] sm:px-2 sm:text-[12px] [@media(max-height:520px)]:min-h-[34px] [@media(max-height:520px)]:px-1 [@media(max-height:520px)]:text-[10.5px] ${
                     active
-                      ? 'bg-[#FAF9F3] text-[#2C3A2E] shadow-xs'
-                      : 'text-[#546556] hover:text-[#2C3A2E]'
+                      ? 'bg-[#FAF9F3] text-[#253328] shadow-xs'
+                      : 'text-[var(--surface-ink-muted)] hover:text-[var(--surface-ink)]'
                   }`}
                 >
                   <span className="lg:hidden">{min}m</span>
@@ -557,10 +574,10 @@ export function ControlDock({
               aria-expanded={customOpen}
               aria-pressed={customOpen || !isPreset}
               data-testid="custom-duration-btn"
-              className={`min-h-[34px] flex-1 rounded-lg px-1 text-[10.5px] font-medium transition-colors whitespace-nowrap shrink-0 sm:min-h-[36px] sm:px-2 sm:text-[12px] [@media(max-height:520px)]:min-h-[30px] [@media(max-height:520px)]:text-[10.5px] ${
+              className={`min-h-[40px] flex-1 rounded-lg px-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 sm:min-h-[44px] sm:px-2 sm:text-[12px] [@media(max-height:520px)]:min-h-[34px] [@media(max-height:520px)]:px-1.5 [@media(max-height:520px)]:text-[10.5px] ${
                 customOpen || !isPreset
-                  ? 'bg-[#FAF9F3] text-[#2C3A2E] shadow-xs'
-                  : 'text-[#546556] hover:text-[#2C3A2E]'
+                  ? 'bg-[#FAF9F3] text-[#253328] shadow-xs'
+                  : 'text-[var(--surface-ink-muted)] hover:text-[var(--surface-ink)]'
               }`}
             >
               {!isPreset && !customOpen ? `${durationMinutes}m` : 'Custom'}
@@ -606,6 +623,7 @@ export function ControlDock({
 
           <FocusPathGarden
             compact
+            gardenProgress={gardenProgress}
             focusPath={focusPath}
             expanded={focusPathExpanded}
             onToggleExpanded={() => onSetFocusPathExpanded(!focusPathExpanded)}
@@ -619,7 +637,7 @@ export function ControlDock({
           <button
             type="button"
             onClick={onStart}
-            className="mt-2.5 inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-2xl bg-[#4F7051] px-5 text-[14px] font-medium text-[#FAF9F3] transition-colors hover:bg-[#425F44] active:bg-[#3A533C] [@media(max-height:520px)]:min-h-[38px] [@media(max-height:520px)]:text-[13px]"
+            className="mt-3 inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#466849] px-5 text-[14px] font-medium text-[#FAF9F3] transition-colors hover:bg-[#3A593D] active:bg-[#314B33] [@media(max-height:520px)]:min-h-[40px] [@media(max-height:520px)]:text-[13px]"
           >
             <Play className="h-4 w-4 fill-current" aria-hidden="true" />
             <span>Start Focus</span>
@@ -632,29 +650,44 @@ export function ControlDock({
   // ACTIVE SESSION STATE (running / paused / break)
   if (status === 'completed') return null;
 
+  const isFadedNow = idleFaded && status === 'running' && !confirmResetOpen && !focusPathExpanded;
+
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center px-3 pb-[max(1.85rem,calc(env(safe-area-inset-bottom)+1.5rem))] lg:items-start lg:px-6 lg:pb-[max(2.1rem,calc(env(safe-area-inset-bottom)+1.5rem))] [@media(max-height:520px)]:inset-y-0 [@media(max-height:520px)]:left-auto [@media(max-height:520px)]:right-0 [@media(max-height:520px)]:w-[244px] [@media(max-height:520px)]:items-end [@media(max-height:520px)]:justify-center [@media(max-height:520px)]:px-3 [@media(max-height:520px)]:py-2">
+    <div
+      data-idle-faded={isFadedNow ? 'true' : 'false'}
+      onClickCapture={(e) => {
+        // First tap while auto-faded wakes the controls without firing an accidental click!
+        if (isFadedNow && onRevealControls) {
+          e.preventDefault();
+          e.stopPropagation();
+          onRevealControls();
+        }
+      }}
+      className={`pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center px-3 pb-[max(1.85rem,calc(env(safe-area-inset-bottom)+1.5rem))] lg:items-start lg:px-6 lg:pb-[max(2.1rem,calc(env(safe-area-inset-bottom)+1.5rem))] [@media(max-height:520px)]:inset-y-0 [@media(max-height:520px)]:left-auto [@media(max-height:520px)]:right-0 [@media(max-height:520px)]:w-[258px] [@media(max-height:520px)]:items-end [@media(max-height:520px)]:justify-center [@media(max-height:520px)]:px-3 [@media(max-height:520px)]:py-2 transition-opacity duration-500 ${
+        isFadedNow ? 'opacity-30 hover:opacity-100 focus-within:opacity-100' : 'opacity-100'
+      }`}
+    >
       <button
         type="button"
         onClick={onToggleControlsHidden}
         aria-expanded={!controlsHidden}
-        className="pointer-events-auto botanical-surface-subtle mb-1.5 inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[11px] font-medium text-[#4A5A4C] transition-colors hover:bg-[#FAF9F3] hover:text-[#2C3A2E]"
+        className="pointer-events-auto botanical-surface-subtle mb-2 inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3.5 text-[11px] font-medium text-[var(--surface-ink-muted)] transition-colors hover:bg-[#FAF9F3]/90 hover:text-[var(--surface-ink)]"
       >
         {controlsHidden ? (
           <>
-            <ChevronUp className="h-3 w-3" aria-hidden="true" />
+            <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Show</span>
           </>
         ) : (
           <>
-            <ChevronDown className="h-3 w-3" aria-hidden="true" />
+            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Hide</span>
           </>
         )}
       </button>
 
       {!controlsHidden && (
-        <div className="pointer-events-auto botanical-surface relative w-full max-w-[330px] max-h-[35dvh] overflow-y-auto overflow-x-hidden rounded-[20px] px-3.5 py-2.5 sm:px-4 lg:max-h-[calc(100dvh-6.2rem)] [@media(max-height:520px)]:max-h-[calc(100dvh-2.2rem)] [@media(max-height:520px)]:max-w-none [@media(max-height:520px)]:p-3">
+        <div className="pointer-events-auto botanical-surface relative w-full max-w-[348px] max-h-[38dvh] overflow-y-auto overflow-x-hidden rounded-[22px] px-4 py-3 sm:px-4 lg:max-h-[calc(100dvh-6.2rem)] [@media(max-height:520px)]:max-h-[calc(100dvh-2.2rem)] [@media(max-height:520px)]:max-w-none [@media(max-height:520px)]:p-3">
           <div className="flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
               <svg
@@ -668,16 +701,16 @@ export function ControlDock({
                   cy="23"
                   r={ringRadius}
                   fill="none"
-                  stroke="#DEDAD0"
-                  strokeWidth="3.2"
+                  stroke="rgba(44, 58, 46, 0.14)"
+                  strokeWidth="2.8"
                 />
                 <circle
                   cx="23"
                   cy="23"
                   r={ringRadius}
                   fill="none"
-                  stroke={mode === 'break' ? '#7E9BB0' : '#4F7051'}
-                  strokeWidth="3.2"
+                  stroke={mode === 'break' ? '#5B7C99' : '#466849'}
+                  strokeWidth="2.8"
                   strokeLinecap="round"
                   strokeDasharray={ringCirc}
                   strokeDashoffset={ringOffset}
@@ -686,13 +719,13 @@ export function ControlDock({
               </svg>
               <div className="min-w-0">
                 <div
-                  className="font-display tabular-nums text-[1.6rem] font-normal leading-none tracking-[-0.03em] text-[#2C3A2E] [@media(max-height:520px)]:text-[1.45rem]"
+                  className="font-display tabular-nums text-[1.6rem] font-normal leading-none tracking-[-0.03em] text-[var(--surface-ink)] [@media(max-height:520px)]:text-[1.45rem]"
                   data-testid="timer-display"
                   aria-label={`${countdown} remaining`}
                 >
                   {countdown}
                 </div>
-                <p className="mt-0.5 truncate text-[10.5px] font-medium text-[#5A6B5C]" data-testid="stage-label">
+                <p className="mt-0.5 truncate text-[10.5px] font-medium text-[var(--surface-ink-muted)]" data-testid="stage-label">
                   {status === 'paused' ? `Paused · ${stageText}` : stageText}
                 </p>
               </div>
@@ -704,7 +737,7 @@ export function ControlDock({
                   type="button"
                   onClick={onPause}
                   aria-label="Pause session"
-                  className="inline-flex h-9.5 items-center gap-1.5 rounded-xl bg-[#4F7051] px-3 text-xs font-medium text-[#FAF9F3] transition-colors hover:bg-[#425F44] whitespace-nowrap shrink-0"
+                  className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-[#466849] px-3.5 text-xs font-medium text-[#FAF9F3] transition-colors hover:bg-[#3A593D] whitespace-nowrap shrink-0"
                 >
                   <Pause className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
                   <span className="[@media(max-height:520px)]:hidden">Pause</span>
@@ -714,7 +747,7 @@ export function ControlDock({
                   type="button"
                   onClick={onResume}
                   aria-label="Resume session"
-                  className="inline-flex h-9.5 items-center gap-1.5 rounded-xl bg-[#4F7051] px-3 text-xs font-medium text-[#FAF9F3] transition-colors hover:bg-[#425F44] whitespace-nowrap shrink-0"
+                  className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-[#466849] px-3.5 text-xs font-medium text-[#FAF9F3] transition-colors hover:bg-[#3A593D] whitespace-nowrap shrink-0"
                 >
                   <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
                   <span className="[@media(max-height:520px)]:hidden">Resume</span>
@@ -723,20 +756,60 @@ export function ControlDock({
 
               <button
                 type="button"
-                onClick={onReset}
+                onClick={() => {
+                  if (status === 'running') {
+                    setConfirmResetOpen(true);
+                  } else {
+                    onReset();
+                  }
+                }}
                 aria-label="Reset session"
                 title="Reset"
-                className="inline-flex h-9.5 w-9.5 items-center justify-center rounded-xl border border-[#DAD6C8] bg-[#FAF9F3] text-[#4A5A4C] transition-colors hover:bg-[#EFECE2] hover:text-[#2C3A2E] shrink-0"
+                data-testid="reset-session-btn"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-black/[0.12] bg-[#FAF9F3]/85 text-[var(--surface-ink-muted)] transition-colors hover:bg-[#FAF9F3] hover:text-[var(--surface-ink)] shrink-0"
               >
                 <RotateCcw className="h-4 w-4" strokeWidth={1.85} />
               </button>
             </div>
           </div>
 
+          {confirmResetOpen && (
+            <div
+              role="alertdialog"
+              aria-label="Confirm session reset"
+              data-testid="reset-confirm-dialog"
+              className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-[#8C4A3E]/25 bg-[#FBF6F3]/95 px-3 py-2"
+            >
+              <p className="text-[11.5px] font-medium text-[#5E3028]">Reset this session?</p>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setConfirmResetOpen(false)}
+                  data-testid="reset-cancel-btn"
+                  className="min-h-[36px] rounded-lg px-2.5 text-[11.5px] font-medium text-[#4D5E50] transition-colors hover:bg-black/[0.06]"
+                >
+                  Keep
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmResetOpen(false);
+                    onReset();
+                  }}
+                  data-testid="reset-confirm-btn"
+                  className="min-h-[36px] rounded-lg bg-[#8C4A3E] px-2.5 text-[11.5px] font-medium text-[#FAF9F3] transition-colors hover:bg-[#763D32]"
+                >
+                  Reset
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Focus Path stepping-stone garden trail directly inside the active timer */}
           {mode === 'focus' && (
             <FocusPathGarden
               compact
+              gardenProgress={gardenProgress}
               focusPath={focusPath}
               expanded={focusPathExpanded}
               onToggleExpanded={() => onSetFocusPathExpanded(!focusPathExpanded)}

@@ -50,19 +50,41 @@ a:focus-visible {
   outline-offset: 2px;
 }
 
-/* Soft natural elevation for floating botanical panels — NO backdrop-filter over WebGL */
+/* Sky-tinted receding translucent surfaces adapting across dawn, golden hour, and moonlit break */
+:root {
+  --surface-bg: rgba(242, 244, 244, 0.76);
+  --surface-subtle-bg: rgba(238, 241, 242, 0.72);
+  --surface-border: rgba(44, 58, 46, 0.14);
+  --surface-ink: #253328;
+  --surface-ink-muted: #4D5E50;
+}
+
+body[data-mode="break"] {
+  --surface-bg: rgba(226, 232, 244, 0.82);
+  --surface-subtle-bg: rgba(218, 226, 240, 0.78);
+  --surface-border: rgba(58, 76, 108, 0.22);
+  --surface-ink: #1E293B;
+  --surface-ink-muted: #475569;
+}
+
 .botanical-surface {
-  background-color: rgba(250, 249, 243, 0.94);
-  border: 1px solid rgba(119, 155, 120, 0.22);
+  background-color: var(--surface-bg);
+  backdrop-filter: blur(12px) saturate(1.12);
+  -webkit-backdrop-filter: blur(12px) saturate(1.12);
+  border: 1px solid var(--surface-border);
   box-shadow:
-    0 10px 30px -12px rgba(44, 58, 46, 0.14),
-    0 2px 6px -2px rgba(44, 58, 46, 0.06);
+    0 12px 32px -14px rgba(18, 28, 24, 0.24),
+    0 2px 8px -2px rgba(18, 28, 24, 0.08);
+  transition: background-color 600ms ease, border-color 600ms ease, opacity 350ms ease;
 }
 
 .botanical-surface-subtle {
-  background-color: rgba(244, 241, 232, 0.9);
-  border: 1px solid rgba(119, 155, 120, 0.18);
-  box-shadow: 0 4px 14px -6px rgba(44, 58, 46, 0.1);
+  background-color: var(--surface-subtle-bg);
+  backdrop-filter: blur(10px) saturate(1.1);
+  -webkit-backdrop-filter: blur(10px) saturate(1.1);
+  border: 1px solid var(--surface-border);
+  box-shadow: 0 4px 16px -6px rgba(18, 28, 24, 0.18);
+  transition: background-color 600ms ease, border-color 600ms ease, opacity 350ms ease;
 }
 
 /* Remove number input spinners */

@@ -15,8 +15,19 @@ import {
   countCompletedSteps,
   formatCountdown,
 } from './utils/timerMath';
+import { DEV_PREVIEW_CONFIG } from './utils/previewConfig';
+import { computeMood } from './scene/mood';
 
 const DEFAULT_TITLE = 'Bloomtime — 3D Japanese Garden Focus Timer';
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  const n = parseInt(clean, 16);
+  const r = Math.round(((n >> 16) & 255) * 0.22 + 248 * 0.78);
+  const g = Math.round(((n >> 8) & 255) * 0.22 + 246 * 0.78);
+  const b = Math.round((n & 255) * 0.22 + 240 * 0.78);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
 
 export function App() {
   const mode = useBloomStore((s) => s.mode);
@@ -27,6 +38,9 @@ export function App() {
   const gardenProgress = useBloomStore((s) => s.gardenProgress);
   const gardenSeed = useBloomStore((s) => s.gardenSeed);
   const completedCount = useBloomStore((s) => s.completedCount);
+  const weather = useBloomStore((s) => s.weather);
+  const breakDurationMinutes = useBloomStore((s) => s.breakDurationMinutes);
+  const notificationsEnabled = useBloomStore((s) => s.notificationsEnabled);
   const muted = useBloomStore((s) => s.muted);
   const reducedMotion = useBloomStore((s) => s.reducedMotion);
   const qualityMode = useBloomStore((s) => s.qualityMode);
@@ -38,6 +52,8 @@ export function App() {
   const customOpen = useBloomStore((s) => s.customOpen);
 
   const setDuration = useBloomStore((s) => s.setDuration);
+  const setBreakDuration = useBloomStore((s) => s.setBreakDuration);
+  const setNotificationsEnabled = useBloomStore((s) => s.setNotificationsEnabled);
   const setCustomOpen = useBloomStore((s) => s.setCustomOpen);
   const setSettingsOpen = useBloomStore((s) => s.setSettingsOpen);
   const setFocusPathExpanded = useBloomStore((s) => s.setFocusPathExpanded);
@@ -63,30 +79,140 @@ export function App() {
   const completedSteps = countCompletedSteps(focusPath);
   const prevStatusRef = useRef(status);
   const [finaleActive, setFinaleActive] = useState(false);
+  const [idleFaded, setIdleFaded] = useState(false);
+  const [postcardBusy, setPostcardBusy] = useState(false);
+  const [capturingPostcard, setCapturingPostcard] = useState(false);
+  const exportPostcardRef = useRef<(() => Promise<boolean>) | null>(null);
 
-  // Trigger a calm 6.5s celebration finale when a focus session transitions live from running -> completed
+  // Trigger a calm 10s celebration finale when a focus session transitions live from running -> completed
   useEffect(() => {
     const prev = prevStatusRef.current;
     prevStatusRef.current = status;
-    if (prev === 'running' && status === 'completed' && mode === 'focus') {
-      setFinaleActive(true);
-      const delayMs = reducedMotion ? 1200 : 6500;
-      const id = window.setTimeout(() => setFinaleActive(false), delayMs);
-      return () => window.clearTimeout(id);
+    if (prev === 'running' && status === 'completed') {
+      if (
+        !DEV_PREVIEW_CONFIG &&
+        notificationsEnabled &&
+        typeof Notification !== 'undefined' &&
+        Notification.permission === 'granted'
+      ) {
+        try {
+          new Notification('Bloomtime', {
+            body:
+              mode === 'break'
+                ? 'Your break has ended. Ready when you are.'
+                : 'Your sanctuary is in full bloom.',
+            tag: 'bloomtime-session-complete',
+          });
+        } catch {
+          // Ignore environments that block Notification constructor
+        }
+      }
+
+      if (mode === 'focus') {
+        if (!muted && !DEV_PREVIEW_CONFIG) {
+          bloomAudio.playInteractionChime('complete');
+        }
+        setFinaleActive(true);
+        const delayMs = reducedMotion ? 1200 : 10000;
+        const id = window.setTimeout(() => setFinaleActive(false), delayMs);
+        return () => window.clearTimeout(id);
+      }
     }
     if (status !== 'completed') {
       setFinaleActive(false);
     }
     return undefined;
-  }, [status, mode, reducedMotion]);
+  }, [status, mode, reducedMotion, notificationsEnabled, muted]);
 
   useEffect(() => {
     document.body.dataset.state = status;
     document.body.dataset.mode = mode;
+    document.body.dataset.weather = weather;
     document.body.dataset.progress = String(Math.round(gardenProgress * 100));
     document.body.dataset.stepsDone = String(completedSteps);
     document.body.dataset.qualityMode = qualityMode;
-  }, [status, mode, gardenProgress, completedSteps, qualityMode]);
+  }, [status, mode, weather, gardenProgress, completedSteps, qualityMode]);
+
+  // Subtle sky-tinted frosted surface variables that shift calmly from dawn pearl -> dusk peach
+  useEffect(() => {
+    const root = document.documentElement.style;
+    if (mode === 'break') {
+      root.removeProperty('--surface-bg');
+      root.removeProperty('--surface-subtle-bg');
+      root.removeProperty('--surface-border');
+      return;
+    }
+    const m = computeMood(gardenProgress);
+    root.setProperty('--surface-bg', hexToRgba(m.skyHorizon, 0.8));
+    root.setProperty('--surface-subtle-bg', hexToRgba(m.skyHorizon, 0.68));
+    root.setProperty('--surface-border', 'rgba(255, 252, 245, 0.56)');
+  }, [mode, gardenProgress]);
+
+  // 3s idle auto-fade while running (never fades focused controls or when settings/Focus Path are open)
+  const resetIdleTimer = useCallback(() => {
+    setIdleFaded(false);
+  }, []);
+
+  useEffect(() => {
+    if (status !== 'running' || settingsOpen || focusPathExpanded) {
+      setIdleFaded(false);
+      return;
+    }
+    let timer = window.setTimeout(() => setIdleFaded(true), 3000);
+    const bump = () => {
+      setIdleFaded(false);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setIdleFaded(true), 3000);
+    };
+    window.addEventListener('pointermove', bump, { passive: true });
+    window.addEventListener('pointerdown', bump, { passive: true });
+    window.addEventListener('keydown', bump, { passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pointermove', bump);
+      window.removeEventListener('pointerdown', bump);
+      window.removeEventListener('keydown', bump);
+    };
+  }, [status, settingsOpen, focusPathExpanded]);
+
+  // Screen Wake Lock while actively running (silent fallback on unsupported devices)
+  useEffect(() => {
+    if (status !== 'running' || DEV_PREVIEW_CONFIG) return;
+    type WakeLockLike = { release: () => Promise<void> };
+    const nav = navigator as Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<WakeLockLike> };
+    };
+    if (!nav.wakeLock) return;
+    let active = true;
+    let sentinel: WakeLockLike | null = null;
+
+    const acquire = () => {
+      if (!active || document.visibilityState !== 'visible') return;
+      nav.wakeLock
+        ?.request('screen')
+        .then((s) => {
+          if (!active) {
+            s.release().catch(() => {});
+            return;
+          }
+          sentinel = s;
+        })
+        .catch(() => {});
+    };
+
+    const onVis = () => {
+      if (document.visibilityState === 'visible') acquire();
+    };
+
+    acquire();
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVis);
+      sentinel?.release().catch(() => {});
+      sentinel = null;
+    };
+  }, [status]);
 
   // Display remaining time in the browser tab title during active/paused sessions
   const remainingSec = Math.ceil(computeRemainingMs(elapsedMs, durationMs) / 1000);
@@ -157,6 +283,42 @@ export function App() {
     }
   }, []);
 
+  const handleToggleNotifications = useCallback(() => {
+    if (notificationsEnabled) {
+      setNotificationsEnabled(false);
+      return;
+    }
+    if (typeof Notification === 'undefined') {
+      setNotificationsEnabled(false);
+      return;
+    }
+    if (Notification.permission === 'granted') {
+      setNotificationsEnabled(true);
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      setNotificationsEnabled(false);
+      return;
+    }
+    Notification.requestPermission()
+      .then((perm) => setNotificationsEnabled(perm === 'granted'))
+      .catch(() => setNotificationsEnabled(false));
+  }, [notificationsEnabled, setNotificationsEnabled]);
+
+  const handleExportPostcard = useCallback(async () => {
+    if (postcardBusy || !exportPostcardRef.current) return;
+    setPostcardBusy(true);
+    setSettingsOpen(false);
+    setCapturingPostcard(true);
+    try {
+      await new Promise((r) => window.requestAnimationFrame(() => window.requestAnimationFrame(r)));
+      await exportPostcardRef.current();
+    } finally {
+      setCapturingPostcard(false);
+      setPostcardBusy(false);
+    }
+  }, [postcardBusy, setSettingsOpen]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -179,8 +341,10 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [status, pause, resume, toggleControlsHidden]);
 
+  const showChrome = (!DEV_PREVIEW_CONFIG || DEV_PREVIEW_CONFIG.showUi) && !capturingPostcard;
+
   return (
-    <main className="relative h-full w-full overflow-hidden bg-[#FAF9F3] text-[#2C3A2E]">
+    <main className="relative h-full w-full overflow-hidden bg-[#9DA9B6] text-[#2C3A2E]">
       <h1 className="sr-only">Bloomtime — 3D Focus Timer and Japanese Sanctuary Valley</h1>
 
       <Suspense fallback={<div className="absolute inset-0"><SvgGardenFallback progress={gardenProgress} /></div>}>
@@ -192,80 +356,98 @@ export function App() {
           reducedMotion={reducedMotion}
           qualityMode={qualityMode}
           isRunning={status === 'running'}
+          isBreakMode={mode === 'break'}
+          weather={weather}
+          exportPostcardRef={exportPostcardRef}
         />
       </Suspense>
 
-      <TopBar
-        muted={muted}
-        reducedMotion={reducedMotion}
-        qualityMode={qualityMode}
-        settingsOpen={settingsOpen}
-        isFullscreen={isFullscreen}
-        controlsHidden={controlsHidden}
-        onToggleMute={toggleMute}
-        onToggleReducedMotion={toggleReducedMotion}
-        onSelectQualityMode={setQualityMode}
-        onSetSettingsOpen={setSettingsOpen}
-        onToggleFullscreen={handleToggleFullscreen}
-        onResetHome={reset}
-      />
+      {showChrome && (
+        <>
+          <TopBar
+            muted={muted}
+            reducedMotion={reducedMotion}
+            qualityMode={qualityMode}
+            breakDurationMinutes={breakDurationMinutes}
+            notificationsEnabled={notificationsEnabled}
+            postcardBusy={postcardBusy}
+            settingsOpen={settingsOpen}
+            isFullscreen={isFullscreen}
+            controlsHidden={controlsHidden}
+            idleFaded={idleFaded && status === 'running'}
+            onToggleMute={toggleMute}
+            onToggleReducedMotion={toggleReducedMotion}
+            onSelectQualityMode={setQualityMode}
+            onSelectBreakDuration={setBreakDuration}
+            onToggleNotifications={handleToggleNotifications}
+            onExportPostcard={handleExportPostcard}
+            onSetSettingsOpen={setSettingsOpen}
+            onToggleFullscreen={handleToggleFullscreen}
+            onResetHome={reset}
+          />
 
-      {status === 'completed' && !finaleActive ? (
-        <CompletionPanel
-          mode={mode}
-          durationMinutes={durationMinutes}
-          focusTask={focusPath.task}
-          completedSteps={completedSteps}
-          totalSteps={focusPath.steps.length}
-          onGrowAnother={growAnotherGarden}
-          onTakeBreak={startBreak}
-        />
-      ) : status === 'completed' && finaleActive ? null : (
-        <ControlDock
-          mode={mode}
-          status={status}
-          durationMinutes={durationMinutes}
-          durationMs={durationMs}
-          elapsedMs={elapsedMs}
-          gardenProgress={gardenProgress}
-          customOpen={customOpen}
-          controlsHidden={controlsHidden}
-          focusPath={focusPath}
-          focusPathExpanded={focusPathExpanded}
-          onSelectDuration={setDuration}
-          onSetCustomOpen={setCustomOpen}
-          onSetFocusPathExpanded={setFocusPathExpanded}
-          onSetFocusTask={setFocusTask}
-          onAddFocusStep={addFocusStep}
-          onToggleFocusStep={toggleFocusStep}
-          onRemoveFocusStep={removeFocusStep}
-          onClearFocusPath={clearFocusPath}
-          onStart={start}
-          onPause={pause}
-          onResume={resume}
-          onReset={reset}
-          onToggleControlsHidden={toggleControlsHidden}
-        />
-      )}
+          {status === 'completed' && !finaleActive ? (
+            <CompletionPanel
+              mode={mode}
+              durationMinutes={durationMinutes}
+              focusTask={focusPath.task}
+              completedSteps={completedSteps}
+              totalSteps={focusPath.steps.length}
+              onGrowAnother={growAnotherGarden}
+              onTakeBreak={startBreak}
+            />
+          ) : status === 'completed' && finaleActive ? null : (
+            <ControlDock
+              mode={mode}
+              status={status}
+              durationMinutes={durationMinutes}
+              durationMs={durationMs}
+              elapsedMs={elapsedMs}
+              gardenProgress={gardenProgress}
+              customOpen={customOpen}
+              controlsHidden={controlsHidden}
+              focusPath={focusPath}
+              focusPathExpanded={focusPathExpanded}
+              idleFaded={idleFaded}
+              onRevealControls={resetIdleTimer}
+              onSelectDuration={setDuration}
+              onSetCustomOpen={setCustomOpen}
+              onSetFocusPathExpanded={setFocusPathExpanded}
+              onSetFocusTask={setFocusTask}
+              onAddFocusStep={addFocusStep}
+              onToggleFocusStep={toggleFocusStep}
+              onRemoveFocusStep={removeFocusStep}
+              onClearFocusPath={clearFocusPath}
+              onStart={start}
+              onPause={pause}
+              onResume={resume}
+              onReset={reset}
+              onToggleControlsHidden={toggleControlsHidden}
+            />
+          )}
 
-      {/* Very small, understated footer credit & developer GitHub link */}
-      <footer
-        aria-label="Developer credit"
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-10 flex items-center justify-center px-4 pb-[max(0.35rem,env(safe-area-inset-bottom))]"
-      >
-        <p className="pointer-events-auto text-[10px] leading-none tracking-[0.02em] text-[#FAF9F3]/85 [text-shadow:0_1px_4px_rgba(16,26,18,0.9)] sm:text-[10.5px]">
-          <span>By Hasham Yasir</span>
-          <span className="mx-1.5 opacity-60" aria-hidden="true">·</span>
-          <a
-            href="https://github.com/HashamYasir/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="underline decoration-[#FAF9F3]/45 underline-offset-2 transition-opacity hover:opacity-100 hover:decoration-[#FAF9F3]/90"
+          {/* Very small, understated footer credit & developer GitHub link */}
+          <footer
+            aria-label="Developer credit"
+            className={`pointer-events-none fixed inset-x-0 bottom-0 z-10 flex items-center justify-center px-4 pb-[max(0.35rem,env(safe-area-inset-bottom))] transition-opacity duration-500 ${
+              idleFaded && status === 'running' ? 'opacity-40 hover:opacity-100' : 'opacity-100'
+            }`}
           >
-            GitHub
-          </a>
-        </p>
-      </footer>
+            <p className="pointer-events-auto text-[10px] leading-none tracking-[0.02em] text-[#FAF9F3]/85 [text-shadow:0_1px_4px_rgba(16,26,18,0.9)] sm:text-[10.5px]">
+              <span>By Hasham Yasir</span>
+              <span className="mx-1.5 opacity-60" aria-hidden="true">·</span>
+              <a
+                href="https://github.com/HashamYasir/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline decoration-[#FAF9F3]/45 underline-offset-2 transition-opacity hover:opacity-100 hover:decoration-[#FAF9F3]/90"
+              >
+                GitHub
+              </a>
+            </p>
+          </footer>
+        </>
+      )}
     </main>
   );
 }

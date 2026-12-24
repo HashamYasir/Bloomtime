@@ -15,9 +15,13 @@ import { DistantMountains } from './DistantMountains';
 import { ProceduralDetails } from './ProceduralDetails';
 import { LIGHTING_CONFIG } from './lightingConfig';
 import { computeCameraFraming } from './layout';
-import { computeMood } from './mood';
+import { computeBreakMood, computeMood } from './mood';
 import { ContactShadows, MistRibbons, SelectiveBloom } from './AtmosphereFX';
 import { GardenEvents } from './GardenEvents';
+import { WeatherFX } from './WeatherFX';
+import { DEV_PREVIEW_CONFIG } from '../utils/previewConfig';
+
+import { WeatherMode } from '../utils/timerMath';
 
 interface GardenSceneProps {
   gardenSeed: number;
@@ -28,6 +32,9 @@ interface GardenSceneProps {
   isSoftGl: boolean;
   quality: QualityTier;
   isRunning: boolean;
+  isBreakMode?: boolean;
+  weather?: WeatherMode;
+  exportPostcardRef?: React.MutableRefObject<(() => Promise<boolean>) | null>;
   onAutoDowngrade?: () => void;
 }
 
@@ -44,6 +51,9 @@ export function GardenScene({
   isSoftGl,
   quality,
   isRunning,
+  isBreakMode = false,
+  weather = 'clear',
+  exportPostcardRef,
   onAutoDowngrade,
 }: GardenSceneProps) {
   const { gl, scene, camera, size, invalidate } = useThree();
@@ -53,6 +63,8 @@ export function GardenScene({
   const castShadow = quality !== 'low' && !isSoftGl;
   const elapsedSecRef = useRef(0);
   const finaleTimeRef = useRef(0);
+  const startTransRef = useRef(0);
+  const prevRunningRef = useRef(isRunning);
   const bloomBoostRef = useRef(0);
   const fpsRef = useRef(60);
 
@@ -109,6 +121,42 @@ export function GardenScene({
       delete w.__BLOOMTIME_STATS__;
     };
   }, [gl]);
+
+  // High-resolution postcard capture (>=2560px long edge) restoring renderer size & pixelRatio in finally
+  useEffect(() => {
+    if (!exportPostcardRef) return;
+    exportPostcardRef.current = async () => {
+      const prevRatio = gl.getPixelRatio();
+      const prevW = size.width;
+      const prevH = size.height;
+      const longEdge = Math.max(prevW, prevH, 1);
+      const scale = Math.min(3.5, Math.max(1, 2560 / longEdge));
+      const targetRatio = Math.min(3.5, Math.max(1, scale));
+      try {
+        gl.setPixelRatio(targetRatio);
+        gl.setSize(prevW, prevH, false);
+        gl.render(scene, camera);
+        const dataUrl = gl.domElement.toDataURL('image/png');
+        const link = document.createElement('a');
+        link.download = 'bloomtime-postcard.png';
+        link.href = dataUrl;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        gl.setPixelRatio(prevRatio);
+        gl.setSize(prevW, prevH, false);
+        gl.render(scene, camera);
+        invalidate();
+      }
+    };
+    return () => {
+      if (exportPostcardRef) exportPostcardRef.current = null;
+    };
+  }, [exportPostcardRef, gl, scene, camera, size.width, size.height, invalidate]);
 
   const camBaseRef = useRef({ px: 0.25, py: 4.15, pz: 16, tx: 0.15, ty: 0.72, tz: -3.9 });
   const pointerRef = useRef({ x: 0, y: 0 });
@@ -249,12 +297,25 @@ export function GardenScene({
     }
 
     const p = growthRef.current;
-    const m = computeMood(p);
+    const breakActive = isBreakMode || DEV_PREVIEW_CONFIG?.mode === 'break';
+    const m = breakActive ? computeBreakMood() : computeMood(p);
 
-    // Advance smooth 6.5s completion finale glow & pulse
-    if (finaleActive) {
-      finaleTimeRef.current = Math.min(7.5, finaleTimeRef.current + dt);
-      bloomBoostRef.current = Math.sin(Math.min(1, finaleTimeRef.current / 6.5) * Math.PI);
+    // Track 2s gentle push-in transition when starting focus
+    if (isRunning && !prevRunningRef.current && !reducedMotion && !DEV_PREVIEW_CONFIG) {
+      startTransRef.current = 0.001;
+    }
+    prevRunningRef.current = isRunning;
+    if (startTransRef.current > 0 && startTransRef.current < 2.0) {
+      startTransRef.current = Math.min(2.0, startTransRef.current + dt);
+    }
+
+    // Advance smooth 10s completion finale glow & pullback camera choreography
+    const previewFinish = DEV_PREVIEW_CONFIG?.cameraPreset === 'finish';
+    if (finaleActive || previewFinish) {
+      finaleTimeRef.current = previewFinish ? 6.5 : Math.min(10.5, finaleTimeRef.current + dt);
+      bloomBoostRef.current = previewFinish
+        ? 0.45
+        : Math.sin(Math.min(1, finaleTimeRef.current / 10.0) * Math.PI);
     } else {
       finaleTimeRef.current = 0;
       bloomBoostRef.current = THREE.MathUtils.damp(bloomBoostRef.current, 0, 3.0, dt);
@@ -264,7 +325,13 @@ export function GardenScene({
 
     if (keyLightRef.current) {
       keyLightRef.current.color.set(m.keyColor);
-      sunDirTmp.set(LIGHTING_CONFIG.sunDirection.x, Math.max(0.06, m.sunElevation), LIGHTING_CONFIG.sunDirection.z).normalize();
+      sunDirTmp
+        .set(
+          breakActive ? -0.14 : LIGHTING_CONFIG.sunDirection.x,
+          Math.max(0.06, m.sunElevation),
+          LIGHTING_CONFIG.sunDirection.z,
+        )
+        .normalize();
       keyLightRef.current.position.copy(sunDirTmp).multiplyScalar(LIGHTING_CONFIG.sunLightDistance);
       keyLightRef.current.position.y += 3.2;
       keyLightRef.current.intensity = m.keyIntensity + finaleBoost * 0.28;
@@ -280,8 +347,9 @@ export function GardenScene({
     }
     if (scene.fog instanceof THREE.Fog) {
       scene.fog.color.set(m.fogColor);
-      scene.fog.near = m.fogNear;
-      scene.fog.far = m.fogFar;
+      const distExtra = Math.max(0, camBaseRef.current.pz - 16.5);
+      scene.fog.near = m.fogNear + distExtra * 0.92;
+      scene.fog.far = m.fogFar + distExtra * 1.15;
     }
     if (bgColorRef.current) {
       bgColorRef.current.set(m.fogColor);
@@ -289,19 +357,40 @@ export function GardenScene({
     gl.toneMappingExposure = m.exposure + finaleBoost * 0.08;
     scene.environmentIntensity = m.environmentIntensity;
 
-    // Gentle living camera drift + pointer parallax (strictly off under reducedMotion)
+    // Choreographed camera: 3s opening settle, 2s start push-in, 10s finish valley pullback
     const cb = camBaseRef.current;
+    const finishT = previewFinish
+      ? 1.0
+      : finaleActive
+        ? Math.min(1, finaleTimeRef.current / 8.5)
+        : 0;
+    const finishEase = finishT * finishT * (3 - 2 * finishT);
+    const finishPullZ = finishEase * 5.2;
+    const finishRiseY = finishEase * 2.25;
+    const finishLookY = finishEase * 0.35;
+
     if (reducedMotion || isSoftGl) {
-      camera.position.set(cb.px, cb.py, cb.pz);
-      camera.lookAt(cb.tx, cb.ty, cb.tz);
+      camera.position.set(cb.px, cb.py + finishRiseY, cb.pz + finishPullZ);
+      camera.lookAt(cb.tx, cb.ty + finishLookY, cb.tz);
     } else {
       const t = elapsedSecRef.current;
+      // Subtle 3s opening arrival settle (skipped under preview harness)
+      const openFrac = DEV_PREVIEW_CONFIG ? 1 : Math.min(1, t / 3.0);
+      const openEase = 1 - Math.pow(1 - openFrac, 3);
+      const openLiftY = (1 - openEase) * 0.45;
+      const openPullZ = (1 - openEase) * 1.0;
+
+      // Subtle 2s forward ease when starting a focus session
+      const startFrac = startTransRef.current > 0 ? startTransRef.current / 2.0 : 0;
+      const startPush = startFrac > 0 ? Math.sin(startFrac * Math.PI * 0.5) * 0.48 : 0;
+
       const goalX = cb.px + Math.sin(t * 0.14) * 0.22 + pointerRef.current.x * 0.28;
-      const goalY = cb.py + Math.sin(t * 0.11 + 1.2) * 0.08 - pointerRef.current.y * 0.14;
+      const goalY = cb.py + openLiftY + finishRiseY + Math.sin(t * 0.11 + 1.2) * 0.08 - pointerRef.current.y * 0.14;
+      const goalZ = cb.pz + openPullZ - startPush + finishPullZ;
       camera.position.x = THREE.MathUtils.damp(camera.position.x, goalX, 2.2, dt);
       camera.position.y = THREE.MathUtils.damp(camera.position.y, goalY, 2.2, dt);
-      camera.position.z = cb.pz;
-      camera.lookAt(cb.tx, cb.ty, cb.tz);
+      camera.position.z = THREE.MathUtils.damp(camera.position.z, goalZ, 2.2, dt);
+      camera.lookAt(cb.tx, cb.ty + finishLookY, cb.tz);
     }
 
     // Track smoothed FPS & adaptive DPR scaling (tier step-down defers until session ends)
@@ -379,11 +468,13 @@ export function GardenScene({
         pollinationPulsesRef={pollinationPulsesRef}
         reducedMotion={reducedMotion}
         quality={quality}
+        isBreakMode={isBreakMode || DEV_PREVIEW_CONFIG?.mode === 'break'}
       />
 
       <DistantMountains
         growthRef={growthRef}
         quality={quality}
+        isBreakMode={isBreakMode || DEV_PREVIEW_CONFIG?.mode === 'break'}
       />
 
       <GardenTerrain
@@ -400,6 +491,7 @@ export function GardenScene({
         completedSteps={completedSteps}
         reducedMotion={reducedMotion}
         castShadow={castShadow}
+        isBreakMode={isBreakMode || DEV_PREVIEW_CONFIG?.mode === 'break'}
       />
 
       <JapaneseVillage
@@ -408,6 +500,7 @@ export function GardenScene({
         completedSteps={completedSteps}
         reducedMotion={reducedMotion}
         castShadow={castShadow}
+        isBreakMode={isBreakMode || DEV_PREVIEW_CONFIG?.mode === 'break'}
       />
 
       <GardenFlora
@@ -428,6 +521,13 @@ export function GardenScene({
 
       <ContactShadows />
       <MistRibbons growthRef={growthRef} elapsedSecRef={elapsedSecRef} reducedMotion={reducedMotion} />
+      <WeatherFX
+        weather={DEV_PREVIEW_CONFIG?.weather ?? weather}
+        growthRef={growthRef}
+        reducedMotion={reducedMotion}
+        quality={quality}
+        isBreakMode={isBreakMode || DEV_PREVIEW_CONFIG?.mode === 'break'}
+      />
       <GardenEvents
         gardenSeed={gardenSeed}
         completedCount={completedCount}

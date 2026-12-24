@@ -8,11 +8,15 @@ import { createFoliageCardClusterGeometry, createSmoothStoneGeometry } from './g
 import {
   GardenLayoutV2,
   PLANTING_BEDS,
+  POND_CENTER,
+  POND_RX,
+  POND_RZ,
   STEPPING_STONES,
   groundHeightAt,
 } from './terrain';
+import { HERO_TREE_ANCHORS } from './layout';
 import { GardenTextureSet } from './textures';
-import { InstancedRocksGLB, InstancedStonePathwayGLB, ModelErrorBoundary } from './ModelRegistry';
+import { InstancedRocksGLB, ModelErrorBoundary } from './ModelRegistry';
 import { computeMood } from './mood';
 
 interface GardenTerrainProps {
@@ -65,20 +69,26 @@ export function GardenTerrain({
         Math.sin(x * 0.65 - z * 0.55) * 0.026;
       const distFade = THREE.MathUtils.clamp((Math.hypot(x, z) - 9) / 30, 0, 1);
 
-      // Subtle cool damp moss rim around the standalone pond
-      const pd = Math.hypot((x - 2.4) / 1.9, (z + 2.5) / 1.3);
-      const pondDamp = pd < 1.55 ? THREE.MathUtils.smoothstep(pd, 1.55, 0.92) : 0;
+      // Subtle cool damp moss rim around the wide lake basin (wet sand/pebble cue)
+      const pd = Math.hypot((x - POND_CENTER[0]) / POND_RX, (z - POND_CENTER[1]) / POND_RZ);
+      const pondDamp = pd < 1.38 ? 1 - THREE.MathUtils.smoothstep(pd, 0.85, 1.38) : 0;
+
+      // Subtle pale pebble/silt dry bed tint inside the basin so stepping stones pop at dawn
+      const dryBedTint = pd < 1.02 ? 1 - THREE.MathUtils.smoothstep(pd, 0.65, 1.02) : 0;
 
       // Soft moss darkening beneath hero tree canopies for grounded depth
-      const treeShade = Math.max(
-        THREE.MathUtils.smoothstep(Math.hypot(x - 5.6, z + 2.4), 2.3, 0.35),
-        THREE.MathUtils.smoothstep(Math.hypot(x + 5.8, z + 4.4), 2.5, 0.35),
-        THREE.MathUtils.smoothstep(Math.hypot(x - 7.8, z + 5.4), 2.6, 0.4),
-      );
+      let treeShade = 0;
+      for (const tr of HERO_TREE_ANCHORS) {
+        treeShade = Math.max(
+          treeShade,
+          1 - THREE.MathUtils.smoothstep(Math.hypot(x - tr.x, z - tr.z), 0.35, 2.5),
+        );
+      }
 
       // Subtle elevation brightening on hill crests & cooling blue-sage shift in distance
       const elevBoost = THREE.MathUtils.clamp(h * 0.036, -0.04, 0.1);
-      const luma = 0.96 + patch + slopeShade + elevBoost + distFade * 0.06 - treeShade * 0.11 - pondDamp * 0.1;
+      const luma =
+        0.97 + patch + slopeShade + elevBoost + distFade * 0.06 - treeShade * 0.1 - pondDamp * 0.08 + dryBedTint * 0.14;
 
       cTmp.setRGB(
         THREE.MathUtils.clamp(luma * (1.01 + patch * 0.35 - pondDamp * 0.1 - distFade * 0.04), 0.72, 1.1),
@@ -182,42 +192,29 @@ export function GardenTerrain({
         </mesh>
       ))}
 
-      {/* Winding flagstone stepping-stone path (Stone_Pathway.glb) + Focus Path Step 1 glowing rings */}
-      {(() => {
-        const proceduralStones = STEPPING_STONES.map((st, i) => {
-          const sy = groundHeightAt(st.x, st.z);
-          return (
-            <mesh
-              key={`ps-${i}`}
-              geometry={geos.stone}
-              position={[st.x, sy - 0.015, st.z]}
-              rotation={[0, st.rotY, 0]}
-              scale={[st.rx, 0.06, st.rz]}
-              receiveShadow={castShadow}
-              castShadow={castShadow}
-            >
-              <meshStandardMaterial
-                map={textures.stoneMap}
-                bumpMap={textures.stoneBump}
-                bumpScale={0.02}
-                color="#D6CFC1"
-                roughness={0.86}
-              />
-            </mesh>
-          );
-        });
+      {/* Clean sculpted flagstone stepping stones tracing dawn route → bridge → torii → pagoda */}
+      {STEPPING_STONES.map((st, i) => {
+        const sy = groundHeightAt(st.x, st.z);
         return (
-          <ModelErrorBoundary fallback={<>{proceduralStones}</>}>
-            <Suspense fallback={<>{proceduralStones}</>}>
-              <InstancedStonePathwayGLB
-                stones={STEPPING_STONES}
-                getHeight={groundHeightAt}
-                castShadow={castShadow}
-              />
-            </Suspense>
-          </ModelErrorBoundary>
+          <mesh
+            key={`ps-${i}`}
+            geometry={geos.stone}
+            position={[st.x, sy - 0.012, st.z]}
+            rotation={[0, st.rotY, 0]}
+            scale={[st.rx * 1.12, 0.058, st.rz * 1.12]}
+            receiveShadow={castShadow}
+            castShadow={castShadow}
+          >
+            <meshStandardMaterial
+              map={textures.stoneMap}
+              bumpMap={textures.stoneBump}
+              bumpScale={0.022}
+              color={i % 2 === 0 ? '#E0D9CA' : '#D5CFC0'}
+              roughness={0.86}
+            />
+          </mesh>
         );
-      })()}
+      })}
 
       {STEPPING_STONES.map((st, i) => {
         const sy = groundHeightAt(st.x, st.z);
@@ -231,8 +228,14 @@ export function GardenTerrain({
             rotation={[-Math.PI / 2, 0, st.rotY]}
             visible={false}
           >
-            <ringGeometry args={[st.rx * 1.02, st.rx * 1.38, 22]} />
-            <meshBasicMaterial color="#FFDC7A" transparent opacity={0.88} depthWrite={false} />
+            <ringGeometry args={[st.rx * 0.96, st.rx * 1.12, 28]} />
+            <meshBasicMaterial
+              color="#FFE29E"
+              transparent
+              opacity={0.34}
+              depthWrite={false}
+              blending={THREE.AdditiveBlending}
+            />
           </mesh>
         );
       })}
@@ -272,8 +275,8 @@ export function GardenTerrain({
         {layout.bgTrees.map((bt, idx) => {
           const leanZ = ((idx % 5) - 2) * 0.022;
           const yaw = idx * 1.15;
-          const cedarTintA = idx % 2 === 0 ? '#BCCFB7' : '#C9DAC4';
-          const cedarTintB = '#A5BDA0';
+          const cedarTintA = idx % 2 === 0 ? '#4D6B57' : '#567560';
+          const cedarTintB = '#3B5645';
           const nonCedarTint =
             bt.kind === 'pine'
               ? idx % 2 === 0
@@ -297,69 +300,34 @@ export function GardenTerrain({
               scale={bt.scale}
             >
               {/* Tapered bark trunk grounded deeply into hillside */}
-              <mesh position={[0, bt.kind === 'cedar' ? 0.92 : 0.56, 0]}>
+              <mesh position={[0, bt.kind === 'cedar' ? 0.8 : 0.56, 0]}>
                 <cylinderGeometry
-                  args={bt.kind === 'cedar' ? [0.055, 0.14, 1.98, 6] : [0.075, 0.14, 1.24, 6]}
+                  args={bt.kind === 'cedar' ? [0.07, 0.16, 1.72, 6] : [0.075, 0.14, 1.24, 6]}
                 />
                 <meshStandardMaterial
                   map={bt.kind === 'sakura' ? textures.barkSakuraMap : textures.barkPineMap}
-                  color={bt.kind === 'cedar' ? '#7D6A5B' : '#968170'}
+                  color={bt.kind === 'cedar' ? '#685649' : '#968170'}
                   roughness={0.94}
                 />
               </mesh>
               {bt.kind === 'cedar' ? (
                 <>
-                  {/* 4 layered volumetric alpha-cutout sugi foliage tiers — zero flat triangles */}
-                  <mesh geometry={geos.bgCluster} position={[0, 1.02, 0]} scale={[1.22, 0.72, 1.16]}>
-                    <meshStandardMaterial
-                      map={textures.pineNeedleMap}
-                      alphaTest={0.38}
-                      color={cedarTintB}
-                      roughness={0.92}
-                      side={THREE.DoubleSide}
-                    />
+                  {/* Wide cozy cloud-layered hillside evergreens reading softly through valley mist */}
+                  <mesh position={[0, 1.18, 0]} scale={[1.28, 0.68, 1.16]}>
+                    <dodecahedronGeometry args={[0.78, 1]} />
+                    <meshStandardMaterial color={cedarTintB} roughness={0.95} />
                   </mesh>
-                  <mesh
-                    geometry={geos.bgCluster}
-                    position={[0.04, 1.48, -0.02]}
-                    rotation={[0, 0.9, 0]}
-                    scale={[1.0, 0.7, 0.96]}
-                  >
-                    <meshStandardMaterial
-                      map={textures.pineNeedleMap}
-                      alphaTest={0.38}
-                      color={cedarTintA}
-                      roughness={0.92}
-                      side={THREE.DoubleSide}
-                    />
+                  <mesh position={[0.28, 1.56, 0.08]} scale={[0.92, 0.58, 0.88]}>
+                    <dodecahedronGeometry args={[0.68, 1]} />
+                    <meshStandardMaterial color={cedarTintA} roughness={0.95} />
                   </mesh>
-                  <mesh
-                    geometry={geos.bgCluster}
-                    position={[-0.03, 1.92, 0.03]}
-                    rotation={[0, 1.9, 0]}
-                    scale={[0.78, 0.66, 0.76]}
-                  >
-                    <meshStandardMaterial
-                      map={textures.pineNeedleMap}
-                      alphaTest={0.38}
-                      color={cedarTintB}
-                      roughness={0.92}
-                      side={THREE.DoubleSide}
-                    />
+                  <mesh position={[-0.26, 1.72, -0.06]} scale={[0.88, 0.58, 0.84]}>
+                    <dodecahedronGeometry args={[0.64, 1]} />
+                    <meshStandardMaterial color={cedarTintA} roughness={0.95} />
                   </mesh>
-                  <mesh
-                    geometry={geos.bgCluster}
-                    position={[0, 2.32, 0]}
-                    rotation={[0, 2.7, 0]}
-                    scale={[0.52, 0.62, 0.5]}
-                  >
-                    <meshStandardMaterial
-                      map={textures.pineNeedleMap}
-                      alphaTest={0.38}
-                      color={cedarTintA}
-                      roughness={0.92}
-                      side={THREE.DoubleSide}
-                    />
+                  <mesh position={[0.02, 2.08, 0.02]} scale={[0.74, 0.62, 0.7]}>
+                    <dodecahedronGeometry args={[0.56, 1]} />
+                    <meshStandardMaterial color={cedarTintB} roughness={0.95} />
                   </mesh>
                 </>
               ) : (
