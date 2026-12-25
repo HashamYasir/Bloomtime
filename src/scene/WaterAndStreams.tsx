@@ -86,26 +86,26 @@ const WATER_FRAGMENT = `
     float sunColumn = exp(-(dx * dx)) * exp(-(dy * dy));
     float sunShimmer = sunColumn * (0.42 + w3 * 0.58) * mix(uSunStrength, 0.96, uMoonlight) * smoothstep(0.015, 0.09, depth);
 
-    vec3 col = mix(uShallowColor * 1.18, uDeepColor * 1.14, pow(depthNorm, 0.78));
+    // Subtle soft sky-reflected tint & grazing Fresnel feel
+    vec3 waterBase = mix(uShallowColor, uDeepColor, pow(depthNorm, 0.85));
+    float skyBlend = 0.24 + 0.16 * (1.0 - depthNorm) + ripple * 0.08;
+    vec3 col = mix(waterBase, uSkyReflect, clamp(skyBlend, 0.0, 0.58));
 
-    // Luminous sky reflection so the lake reads unmistakably as a peaceful mirror
-    vec3 skyTint = mix(uSkyReflect * 1.08, vec3(0.28, 0.40, 0.64), uMoonlight);
-    float fresnelLike = mix(0.26, 0.48, depthNorm);
-    col = mix(col, skyTint, fresnelLike + glint * 0.18);
-    col += mix(vec3(0.12, 0.20, 0.24), vec3(0.16, 0.24, 0.38), uMoonlight) * glint * 0.7;
+    // Gentle peach-gold sun / silver moon shimmer & fine surface glints
+    vec3 reflCol = mix(vec3(0.95, 0.72, 0.50), vec3(0.76, 0.86, 1.0), uMoonlight);
+    col += reflCol * (sunShimmer * 0.62 + glint * 0.14);
 
-    // Warm golden sunset / cool silver moon reflection highlight
-    vec3 reflCol = mix(vec3(1.0, 0.84, 0.54), vec3(0.82, 0.90, 1.0), uMoonlight);
-    col = mix(col, reflCol, clamp(sunShimmer * 0.76, 0.0, 0.84));
+    // Soft organic meniscus rim feather & delicate shallow ripple foam
+    float shoreFade = smoothstep(0.0, 0.055, depth);
+    float foam = smoothstep(0.042, 0.008, depth) * (0.35 + w1 * 0.65) * 0.28;
+    col = mix(col, mix(vec3(0.78, 0.74, 0.66), vec3(0.62, 0.70, 0.80), uMoonlight), foam);
 
-    // Delicate wet foam hairline kissing the physical waterline
-    float shoreFoam = (1.0 - smoothstep(0.0, 0.048, depth)) * (0.48 + w2 * 0.45);
-    col = mix(col, mix(vec3(0.84, 0.91, 0.92), vec3(0.62, 0.72, 0.84), uMoonlight), shoreFoam * 0.42);
+    // Smooth opacity: translucent shallows revealing cobbles & koi, richer deep pools
+    float alpha = shoreFade * mix(0.46, 0.86, pow(depthNorm, 0.72)) * smoothstep(0.002, 0.08, uFill);
 
-    // Clear translucent edges graduating into rich mirror-like pools
-    float edgeFeather = smoothstep(0.0, 0.028, depth);
-    float alpha = mix(0.64, 0.92, pow(depthNorm, 0.62)) * edgeFeather * smoothstep(0.0, 0.05, uFill);
-    gl_FragColor = vec4(col, alpha);
+    gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.92));
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -127,6 +127,13 @@ const BASIN_FLOOR_VERTEX = `
   }
 `;
 
+/**
+ * Natural dry lakebed shader:
+ * - Muted earthy soil, fine silt & subtle gravel variation (linear-calibrated for ACES+sRGB)
+ * - Permanent darker damp mud meandering through the lowest bed channel
+ * - Dynamic capillary wet darkening band tracking the rising water surface uWaterY
+ * - Irregular organic shoreline dissolving seamlessly into mossy surrounding grass
+ */
 const BASIN_FLOOR_FRAGMENT = `
   uniform float uWaterY;
   uniform float uWetness;
@@ -135,31 +142,75 @@ const BASIN_FLOOR_FRAGMENT = `
   varying vec3 vColor;
   varying vec2 vWorldXZ;
   varying float vBedY;
+  varying float vEdge;
+
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+
+  float valueNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
 
   void main() {
-    // Organic pebble/clay micro-grain so dry basin reads richly textured at 0%
-    float n1 = sin(vWorldXZ.x * 9.5 + vWorldXZ.y * 7.2) * 0.5 + 0.5;
-    float n2 = cos(vWorldXZ.x * 19.0 - vWorldXZ.y * 15.0) * 0.5 + 0.5;
-    float grain = (n1 * 0.6 + n2 * 0.4) - 0.5;
+    vec2 pd = (vWorldXZ - vec2(${POND_CENTER[0].toFixed(2)}, ${POND_CENTER[1].toFixed(2)})) / vec2(${POND_RX.toFixed(2)}, ${POND_RZ.toFixed(2)});
+    float ang = atan(pd.y, pd.x);
+    float warp = 1.0
+      + sin(ang * 3.0 + 0.6) * 0.085
+      + cos(ang * 5.0 - 1.1) * 0.048
+      + sin(ang * 2.0 - 0.8) * 0.042;
+    float nDist = length(pd) / warp;
 
-    // Fade outer rim softly into surrounding terrain grass (zero hard rectangle seam)
-    vec2 rel = vec2((vWorldXZ.x - ${POND_CENTER[0].toFixed(2)}) / ${(POND_RX * 1.12).toFixed(2)}, (vWorldXZ.y - ${POND_CENTER[1].toFixed(2)}) / ${(POND_RZ * 1.12).toFixed(2)});
-    float rim = length(rel);
-    float edgeFade = 1.0 - smoothstep(0.66, 0.96, rim);
-    if (edgeFade < 0.01) discard;
+    // Multi-frequency soil, gravel & pebble speckling
+    float nCoarse = valueNoise(vWorldXZ * 1.45);
+    float nMed = valueNoise(vWorldXZ * 4.2 + 7.3);
+    float nFine = valueNoise(vWorldXZ * 12.5 - 3.1);
+    float texVar = 0.78 + nCoarse * 0.22 + (nMed - 0.5) * 0.2 + (nFine - 0.5) * 0.14;
 
-    vec3 col = vColor + grain * 0.055;
+    // Irregular organic shoreline wobble dissolving softly into grass terrain
+    float shoreNoise = (nCoarse - 0.5) * 0.14 + (nMed - 0.5) * 0.07;
+    float dEdge = nDist + shoreNoise;
+    float alpha = 1.0 - smoothstep(0.84, 1.09, dEdge);
+    if (alpha <= 0.008) discard;
 
-    // Subtle olive moss creeping down dry outer banks as session progresses
-    float bankMask = smoothstep(0.50, 0.88, rim) * uMoss;
-    col = mix(col, vec3(0.32, 0.42, 0.25), bankMask * 0.45);
+    vec3 col = vColor * texVar;
 
-    // Physical wet soil darkening right around & beneath the rising water level
-    float heightAboveWater = vBedY - uWaterY;
-    float dampZone = (1.0 - smoothstep(-0.04, 0.16, heightAboveWater)) * max(uWetness, smoothstep(0.0, 0.15, uFill));
-    col = mix(col, col * vec3(0.52, 0.56, 0.54), dampZone * 0.72);
+    // Subtle sandy-gravel flecks on drier raised shelves
+    float gravelMask = smoothstep(-0.36, -0.14, vBedY) * smoothstep(0.62, 0.86, nFine);
+    col = mix(col, col * vec3(1.22, 1.18, 1.10), gravelMask * 0.35);
 
-    gl_FragColor = vec4(col, edgeFade * 0.92);
+    // Permanent darker damp mud/silt inside the lowest meandering channel even at 0%
+    float deepDamp = smoothstep(-0.28, -0.58, vBedY);
+    col *= mix(1.0, 0.58, deepDamp * 0.78);
+
+    // Subtle damp mossy grass rim blending seamlessly into surrounding lawn
+    vec3 dryMossRim = vec3(0.088, 0.098, 0.056);
+    vec3 lushMossRim = vec3(0.068, 0.092, 0.050);
+    vec3 mossRim = mix(dryMossRim, lushMossRim, uMoss) * (0.88 + nMed * 0.24);
+    float rimMix = smoothstep(0.70, 0.98, dEdge);
+    col = mix(col, mossRim, rimMix * 0.74);
+
+    // Dynamic capillary wet darkening as water emerges & climbs the banks
+    float submergedOrBand = 1.0 - smoothstep(uWaterY - 0.02, uWaterY + 0.17, vBedY);
+    float wetAmt = submergedOrBand * max(uWetness, smoothstep(0.01, 0.12, uFill));
+    col *= mix(1.0, 0.56, wetAmt * 0.82);
+
+    // Slight cool satin sheen hint on freshly damp mud inside the deepest channel
+    float sheenHint = smoothstep(-0.38, -0.66, vBedY) * (0.04 + wetAmt * 0.06);
+    col += vec3(0.06, 0.075, 0.085) * sheenHint;
+
+    gl_FragColor = vec4(col, alpha);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -289,32 +340,34 @@ export function WaterAndStreams({
     const bPos = basinGeo.attributes.position;
     const bColors = new Float32Array(bPos.count * 3);
     const bBedY = new Float32Array(bPos.count);
-    const cClay = new THREE.Color('#9F9480');
-    const cGravel = new THREE.Color('#B3A997');
-    const cChannel = new THREE.Color('#CFC6B5');
-    const cBank = new THREE.Color('#807B6B');
-    const tmp = new THREE.Color();
+    const cClay = new THREE.Color('#564B3C');
+    const cGravel = new THREE.Color('#6A5F4D');
+    const cChannel = new THREE.Color('#393229');
+    const cBank = new THREE.Color('#474D3A');
+    const cTmp = new THREE.Color();
 
     for (let i = 0; i < bPos.count; i++) {
       const wx = POND_CENTER[0] + bPos.getX(i);
       const wz = POND_CENTER[1] + bPos.getZ(i);
       const bedY = basinBedElevation(wx, wz);
-      const chan = streamChannelFactor(wx, wz);
-      const dist = basinNormalizedDist(wx, wz);
-      bPos.setXYZ(i, bPos.getX(i), bedY + 0.022, bPos.getZ(i));
+      bPos.setY(i, bedY + 0.018);
       bBedY[i] = bedY;
 
-      // Subtle layered sediment colors: pale meandering sand/gravel channel inside warm clay banks
-      const grain = Math.sin(wx * 2.4 + wz * 1.9) * 0.5 + 0.5;
-      tmp.copy(cClay).lerp(cGravel, grain * 0.55);
-      tmp.lerp(cChannel, Math.min(1, chan * 0.92));
-      const bankMix = THREE.MathUtils.smoothstep(dist, 0.72, 1.15);
-      tmp.lerp(cBank, bankMix * 0.65);
+      const ch = streamChannelFactor(wx, wz);
+      const nDist = basinNormalizedDist(wx, wz);
+      const mottle = Math.sin(wx * 2.1 + wz * 1.7) * 0.5 + 0.5;
 
-      bColors[i * 3] = tmp.r;
-      bColors[i * 3 + 1] = tmp.g;
-      bColors[i * 3 + 2] = tmp.b;
+      cTmp.copy(cClay).lerp(cGravel, mottle * 0.52);
+      const channelMix = Math.min(1, ch * 0.82 + Math.max(0, (-bedY - 0.36) * 1.55));
+      cTmp.lerp(cChannel, channelMix * 0.78);
+      const bankMix = THREE.MathUtils.smoothstep(nDist, 0.78, 1.12);
+      cTmp.lerp(cBank, bankMix * 0.74);
+
+      bColors[i * 3] = cTmp.r;
+      bColors[i * 3 + 1] = cTmp.g;
+      bColors[i * 3 + 2] = cTmp.b;
     }
+
     basinGeo.setAttribute('color', new THREE.BufferAttribute(bColors, 3));
     basinGeo.setAttribute('aBedY', new THREE.BufferAttribute(bBedY, 1));
     basinGeo.computeVertexNormals();
@@ -356,34 +409,44 @@ export function WaterAndStreams({
     };
   }, []);
 
-  // Deterministic river cobbles lining channel edges & clustered shallow pockets
+  // 64 subtle river cobbles & exposed channel pebbles seated on the sculpted bed
   const pebbles = useMemo(() => {
-    const rng = createSeededRng(4109);
-    const list: { x: number; y: number; z: number; sx: number; sy: number; sz: number; rotY: number; tone: number }[] = [];
-    for (let i = 0; i < 42; i++) {
+    const rng = createSeededRng(4913);
+    const items: {
+      x: number;
+      y: number;
+      z: number;
+      sx: number;
+      sy: number;
+      sz: number;
+      rotY: number;
+      tone: number;
+    }[] = [];
+
+    for (let attempt = 0; attempt < 260 && items.length < 64; attempt++) {
       const ang = rng() * Math.PI * 2;
       const warp = pondShoreWarp(ang);
-      const rad = i < 24 ? 0.35 + rng() * 0.58 : 0.72 + rng() * 0.32;
-      const x = POND_CENTER[0] + Math.cos(ang) * POND_RX * warp * rad;
-      const z = POND_CENTER[1] + Math.sin(ang) * POND_RZ * warp * rad;
-      // Keep stepping-stone center unobstructed
-      if (Math.hypot(x - 0.4, z - 0.5) < 0.48) continue;
-      if (Math.hypot(x - 0.05, z - 1.38) < 0.46) continue;
-      if (Math.hypot(x - 0.78, z - -0.45) < 0.46) continue;
-      const y = basinBedElevation(x, z);
-      const sc = 0.65 + rng() * 1.1;
-      list.push({
+      // Mix shoreline bank stones & lower channel pebbles
+      const rad = attempt < 28 ? 0.62 + rng() * 0.32 : 0.14 + Math.pow(rng(), 0.78) * 0.78;
+      const x = POND_CENTER[0] + Math.cos(ang) * POND_RX * rad * warp;
+      const z = POND_CENTER[1] + Math.sin(ang) * POND_RZ * rad * warp;
+      const nDist = basinNormalizedDist(x, z);
+      if (nDist > 0.99) continue;
+
+      const bedY = basinBedElevation(x, z);
+      const scale = 0.55 + Math.pow(rng(), 1.35) * 1.15;
+      items.push({
         x,
-        y: y - 0.008,
+        y: bedY + 0.018 + 0.018 * scale,
         z,
-        sx: sc * (0.85 + rng() * 0.45),
-        sy: sc * (0.55 + rng() * 0.45),
-        sz: sc * (0.8 + rng() * 0.45),
+        sx: scale * (0.85 + rng() * 0.45),
+        sy: scale * (0.62 + rng() * 0.35),
+        sz: scale * (0.82 + rng() * 0.42),
         rotY: rng() * Math.PI * 2,
-        tone: 0.78 + rng() * 0.32,
+        tone: 0.74 + rng() * 0.46,
       });
     }
-    return list;
+    return items;
   }, []);
 
   // Dry marginal reed clumps anchored along outer shoreline pockets (kept clear of southern view & bridge!)
@@ -434,12 +497,12 @@ export function WaterAndStreams({
       dummy.scale.set(p.sx, p.sy, p.sz);
       dummy.updateMatrix();
       inst.setMatrixAt(i, dummy.matrix);
-      c.setRGB(0.56 * p.tone, 0.54 * p.tone, 0.49 * p.tone);
+      c.setRGB(0.42 * p.tone, 0.39 * p.tone, 0.34 * p.tone, THREE.SRGBColorSpace);
       inst.setColorAt(i, c);
     });
     inst.instanceMatrix.needsUpdate = true;
     if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-  }, [pebbles, dummy]);
+  }, [dummy, pebbles]);
 
   useEffect(() => {
     return () => {

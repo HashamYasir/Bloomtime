@@ -49,7 +49,7 @@ export function TopBar({
   const dimmed = controlsHidden || idleFaded;
   return (
     <header
-      className={`pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between gap-2 px-3 py-3 pt-[max(0.85rem,env(safe-area-inset-top))] sm:px-6 sm:py-4 [@media(max-height:520px)]:py-2 transition-opacity duration-500 ${
+      className={`pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between gap-2 px-2.5 py-2 pt-[max(0.6rem,env(safe-area-inset-top))] sm:px-6 sm:py-4 [@media(max-height:520px)]:py-2 transition-opacity duration-500 ${
         dimmed && !settingsOpen ? 'opacity-30 hover:opacity-100 focus-within:opacity-100' : 'opacity-100'
       }`}
     >
@@ -57,26 +57,31 @@ export function TopBar({
       <button
         type="button"
         onClick={onResetHome}
-        className="pointer-events-auto botanical-surface-subtle inline-flex min-h-[44px] items-center rounded-2xl px-2.5 sm:px-3 py-1.5 text-left transition-colors hover:bg-[#FAF9F3]/90 whitespace-nowrap shrink-0"
+        className="pointer-events-auto botanical-surface-subtle inline-flex min-h-[34px] items-center rounded-xl px-2 py-1 text-left transition-colors hover:bg-[#FAF9F3]/90 whitespace-nowrap shrink-0 sm:min-h-[44px] sm:rounded-2xl sm:px-3 sm:py-1.5"
         aria-label="Bloomtime home"
       >
-        <BloomLogo size={24} className="max-[360px]:gap-1.5 max-[360px]:text-[0.95rem]" />
+        <BloomLogo
+          size={24}
+          className="gap-1.5 sm:gap-2.5"
+          markClassName="[&_svg]:h-[19px] [&_svg]:w-[19px] sm:[&_svg]:h-[24px] sm:[&_svg]:w-[24px]"
+          wordmarkClassName="text-[0.98rem] sm:text-[1.28rem]"
+        />
       </button>
 
-      {/* Utility icon controls (>=44px touch targets) */}
-      <div className="pointer-events-auto relative flex items-center gap-1.5 sm:gap-2 shrink-0">
+      {/* Utility icon controls (compact on mobile, >=44px on tablet/desktop) */}
+      <div className="pointer-events-auto relative flex items-center gap-1 sm:gap-2 shrink-0">
         <button
           type="button"
           onClick={onToggleMute}
           aria-pressed={!muted}
           aria-label={muted ? 'Unmute ambient garden sounds' : 'Mute ambient garden sounds'}
           title={muted ? 'Turn on sound' : 'Mute sound'}
-          className="botanical-surface-subtle inline-flex h-11 w-11 items-center justify-center rounded-full text-[var(--surface-ink-muted)] transition-colors hover:bg-[#FAF9F3]/90 hover:text-[var(--surface-ink)]"
+          className="botanical-surface-subtle inline-flex h-8 w-8 sm:h-11 sm:w-11 items-center justify-center rounded-full text-[var(--surface-ink-muted)] transition-colors hover:bg-[#FAF9F3]/90 hover:text-[var(--surface-ink)]"
         >
           {muted ? (
-            <VolumeX className="h-[18px] w-[18px]" strokeWidth={1.75} />
+            <VolumeX className="h-[14px] w-[14px] sm:h-[18px] sm:w-[18px]" strokeWidth={1.75} />
           ) : (
-            <Volume2 className="h-[18px] w-[18px]" strokeWidth={1.75} />
+            <Volume2 className="h-[14px] w-[14px] sm:h-[18px] sm:w-[18px]" strokeWidth={1.75} />
           )}
         </button>
 
@@ -88,13 +93,13 @@ export function TopBar({
           aria-controls="bloom-settings-popover"
           aria-label="Settings"
           title="Settings"
-          className={`botanical-surface-subtle inline-flex h-11 w-11 items-center justify-center rounded-full transition-colors ${
+          className={`botanical-surface-subtle inline-flex h-8 w-8 sm:h-11 sm:w-11 items-center justify-center rounded-full transition-colors ${
             settingsOpen
               ? 'bg-[#DCEBDD]/90 text-[#253328] ring-1 ring-[#4F7051]/40'
               : 'text-[var(--surface-ink-muted)] hover:bg-[#FAF9F3]/90 hover:text-[var(--surface-ink)]'
           }`}
         >
-          <SlidersHorizontal className="h-[17px] w-[17px]" strokeWidth={1.75} />
+          <SlidersHorizontal className="h-[13.5px] w-[13.5px] sm:h-[17px] sm:w-[17px]" strokeWidth={1.75} />
         </button>
 
         <button
@@ -103,12 +108,12 @@ export function TopBar({
           aria-pressed={isFullscreen}
           aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
           title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen garden'}
-          className="botanical-surface-subtle inline-flex h-11 w-11 items-center justify-center rounded-full text-[var(--surface-ink-muted)] transition-colors hover:bg-[#FAF9F3]/90 hover:text-[var(--surface-ink)]"
+          className="botanical-surface-subtle inline-flex h-8 w-8 sm:h-11 sm:w-11 items-center justify-center rounded-full text-[var(--surface-ink-muted)] transition-colors hover:bg-[#FAF9F3]/90 hover:text-[var(--surface-ink)]"
         >
           {isFullscreen ? (
-            <Minimize2 className="h-[17px] w-[17px]" strokeWidth={1.75} />
+            <Minimize2 className="h-[13.5px] w-[13.5px] sm:h-[17px] sm:w-[17px]" strokeWidth={1.75} />
           ) : (
-            <Maximize2 className="h-[17px] w-[17px]" strokeWidth={1.75} />
+            <Maximize2 className="h-[13.5px] w-[13.5px] sm:h-[17px] sm:w-[17px]" strokeWidth={1.75} />
           )}
         </button>
 

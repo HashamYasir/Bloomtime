@@ -18,73 +18,72 @@ export const LIGHTING_CONFIG = {
   sunLightDistance: 28,
 
   /** Renderer ACESFilmic exposure (kept soft to avoid harsh white highlights) */
-  exposure: 1.03,
-  environmentIntensity: 0.34,
+  exposure: 1.0,
+  environmentIntensity: 0.3,
 
   /** Primary warm DirectionalLight (aligned strictly with visible sun) */
   keyLight: {
-    colorMorning: '#FFDFB2',
-    colorBloom: '#FFCA92',
+    colorMorning: '#FFE4BC',
+    colorBloom: '#FFD5A3',
     intensityMorning: 1.48,
-    intensityBloom: 1.72,
+    intensityBloom: 1.82,
   },
 
   /**
-   * Subtle soft sky-bounce fill from upper front-left so the shadowed front
-   * faces of the Pagoda, Tea Shop, House_1, Torii, and flowers remain crisp,
-   * richly modeled, and readable (never crushed into dark silhouettes).
+   * Subtle cool sky-bounce fill from upper front-left so shadowed front faces
+   * retain crisp detail with natural warm-vs-cool separation (never flat).
    */
   fillLight: {
     position: [-5.5, 7.6, 11.5] as [number, number, number],
-    colorMorning: '#EEE3DE',
-    colorBloom: '#F2DAC9',
-    intensityMorning: 0.68,
-    intensityBloom: 0.72,
+    colorMorning: '#B6C0D1',
+    colorBloom: '#A3ACBF',
+    intensityMorning: 0.56,
+    intensityBloom: 0.54,
   },
 
-  /** Hemisphere ambient balance: dusty lavender-rose sky + warm mossy ground */
+  /** Hemisphere ambient balance: soft lavender-pink sky + warm reflected earth */
   hemiLight: {
-    skyColor: '#E3D4D6',
-    groundColor: '#5B6246',
-    intensity: 0.84,
+    skyColor: '#D6CCE0',
+    groundColor: '#A28B70',
+    intensity: 0.78,
   },
 
-  /** Distance fog matching the pale peach-cream horizon mist */
+  /** Distance fog matching soft peach-lavender atmospheric perspective */
   fog: {
-    colorMorning: '#E7DCD4',
-    colorBloom: '#ECCFBC',
-    near: 22,
-    far: 62,
+    colorMorning: '#DED4DC',
+    colorBloom: '#D3B9B6',
+    near: 24,
+    far: 74,
   },
 
   /** Sky dome gradient, visible sun disc, halo & wispy cloud palette */
   sky: {
-    zenithMorning: '#8FA0BA',
-    zenithBloom: '#7E8BA8',
-    midMorning: '#DFC5C4',
-    midBloom: '#E5BEB2',
-    horizonMorning: '#F6E1C6',
-    horizonBloom: '#F9D6B0',
-    sunCoreColor: '#FFF9EB',
-    sunHaloColor: '#FFD699',
-    cloudTintMorning: '#E8CDD0',
-    cloudTintBloom: '#EDC2B7',
-    cloudHighlightColor: '#FFE5BD',
+    zenithMorning: '#B4BBD0',
+    zenithBloom: '#C5BED2',
+    midMorning: '#DFCDD6',
+    midBloom: '#EBC3C8',
+    horizonMorning: '#F5DDD0',
+    horizonBloom: '#FFD6B9',
+    sunCoreColor: '#FFF2D1',
+    sunHaloColor: '#FFE4BC',
+    cloudTintMorning: '#E6D6DE',
+    cloudTintBloom: '#F5C9B9',
+    cloudHighlightColor: '#FFE4BC',
   },
 
-  /** Subtle warm amber emissive levels for shoji windows & stone lanterns */
+  /** Restrained traditional warm amber emissives for shoji windows & lanterns */
   emissive: {
-    windowBaseMorning: 0.34,
-    windowBaseBloom: 1.38,
-    lanternBaseMorning: 0.42,
-    lanternBaseBloom: 1.18,
-    lanternStep2Boost: 1.55,
+    windowBaseMorning: 0.22,
+    windowBaseBloom: 1.08,
+    lanternBaseMorning: 0.3,
+    lanternBaseBloom: 1.05,
+    lanternStep2Boost: 0.58,
   },
 
-  /** Distant atmospheric mountain ridge palette (lavender-grey to dusty blue-rose) */
+  /** Distant atmospheric mountain ridge palette (calibrated for ACES + sRGB output) */
   mountains: {
-    sunScatterMorning: '#F6DEC0',
-    sunScatterBloom: '#FBD2A8',
+    sunScatterMorning: '#C9B2AC',
+    sunScatterBloom: '#E8A88D',
     ranges: [
       {
         id: 'foothills',
@@ -93,11 +92,11 @@ export const LIGHTING_CONFIG = {
         baseY: 0.95,
         peakHeight: 3.85,
         seed: 1.4,
-        colorMorning: '#7A837B',
-        colorBloom: '#787876',
-        baseTintMorning: '#98998F',
-        baseTintBloom: '#A49288',
-        hazeStrength: 0.28,
+        colorMorning: '#39414C',
+        colorBloom: '#4E4759',
+        baseTintMorning: '#4A515B',
+        baseTintBloom: '#6A5B64',
+        hazeStrength: 0.24,
         valleyDip: 0.56,
         saddleOffset: 0.08,
       },
@@ -108,11 +107,11 @@ export const LIGHTING_CONFIG = {
         baseY: 1.35,
         peakHeight: 5.5,
         seed: 3.9,
-        colorMorning: '#95919B',
-        colorBloom: '#968795',
-        baseTintMorning: '#B6AAA8',
-        baseTintBloom: '#C1A399',
-        hazeStrength: 0.48,
+        colorMorning: '#4F5266',
+        colorBloom: '#6A5D74',
+        baseTintMorning: '#646474',
+        baseTintBloom: '#876F7B',
+        hazeStrength: 0.38,
         valleyDip: 0.48,
         saddleOffset: 0.07,
       },
@@ -123,11 +122,11 @@ export const LIGHTING_CONFIG = {
         baseY: 1.8,
         peakHeight: 7.4,
         seed: 6.4,
-        colorMorning: '#ACA2AE',
-        colorBloom: '#B099A5',
-        baseTintMorning: '#CCBEB9',
-        baseTintBloom: '#D7B9AA',
-        hazeStrength: 0.66,
+        colorMorning: '#69697F',
+        colorBloom: '#847189',
+        baseTintMorning: '#807C8C',
+        baseTintBloom: '#A0808A',
+        hazeStrength: 0.52,
         valleyDip: 0.36,
         saddleOffset: 0.06,
       },
@@ -138,21 +137,21 @@ export const LIGHTING_CONFIG = {
         baseY: 2.1,
         peakHeight: 9.2,
         seed: 9.7,
-        colorMorning: '#C3B6BC',
-        colorBloom: '#C9B0B4',
-        baseTintMorning: '#DFCFC6',
-        baseTintBloom: '#EBCAB3',
-        hazeStrength: 0.8,
+        colorMorning: '#7E7D94',
+        colorBloom: '#988196',
+        baseTintMorning: '#968E9B',
+        baseTintBloom: '#B69092',
+        hazeStrength: 0.64,
         valleyDip: 0.24,
         saddleOffset: 0.05,
       },
     ],
   },
 
-  /** Pond golden-hour sun glint settings */
+  /** Pond golden-hour sun glint settings (restrained warm peach-gold sheen) */
   pond: {
-    sunGlintColor: '#FFE5B2',
-    sunGlintStrengthMorning: 0.68,
-    sunGlintStrengthBloom: 0.92,
+    sunGlintColor: '#FFE4BC',
+    sunGlintStrengthMorning: 0.52,
+    sunGlintStrengthBloom: 0.76,
   },
 } as const;

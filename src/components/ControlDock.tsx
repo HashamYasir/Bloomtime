@@ -120,11 +120,11 @@ function SteppingStoneNode({
               ? `Add milestone ${index + 1}`
               : `${label} — ${done ? 'completed' : 'mark complete'}`
           }
-          className={`relative flex h-[44px] w-[54px] items-center justify-center rounded-full transition-transform hover:scale-105 active:scale-95 ${
+          className={`relative flex h-[36px] w-[44px] sm:h-[44px] sm:w-[54px] items-center justify-center rounded-full transition-transform hover:scale-105 active:scale-95 ${
             done ? 'stone-awakened' : ''
           }`}
         >
-          <svg viewBox="0 0 50 40" className="h-[38px] w-[48px] overflow-visible" aria-hidden="true">
+          <svg viewBox="0 0 50 40" className="h-[32px] w-[40px] sm:h-[38px] sm:w-[48px] overflow-visible" aria-hidden="true">
             {/* Soft warm halo beneath completed stone */}
             {done && (
               <ellipse cx="25" cy="21" rx="23" ry="17" fill="#F2CE6B" opacity="0.34" />
@@ -263,7 +263,7 @@ function FocusPathGarden({
 
   return (
     <div
-      className={`${compact ? 'mt-2 pt-2' : 'mt-3 pt-2.5'} border-t border-[#E4E0D4]`}
+      className={`${compact ? 'mt-1.5 pt-1.5 sm:mt-2 sm:pt-2' : 'mt-2.5 pt-2 sm:mt-3 sm:pt-2.5'} border-t border-[#E4E0D4]`}
       data-testid="focus-path-inline"
     >
       {/* Quiet compact header displaying 3 miniature stepping stones on a winding path */}
@@ -273,15 +273,15 @@ function FocusPathGarden({
         aria-expanded={expanded}
         aria-controls="inline-focus-path-body"
         data-testid="focus-path-toggle"
-        className="flex min-h-[44px] w-full items-center justify-between gap-2.5 rounded-xl px-2 py-1 text-left transition-colors hover:bg-black/[0.04]"
+        className="flex min-h-[32px] w-full items-center justify-between gap-2 rounded-lg px-1.5 py-0.5 text-left transition-colors hover:bg-black/[0.04] sm:min-h-[44px] sm:gap-2.5 sm:rounded-xl sm:px-2 sm:py-1"
       >
-        <span className="min-w-0 truncate text-[12px] font-medium text-[#364739]">
+        <span className="min-w-0 truncate text-[10.5px] font-medium text-[#364739] sm:text-[12px]">
           {!expanded && focusPath.task.trim().length > 0 ? focusPath.task.trim() : 'Focus Path'}
         </span>
 
-        <span className="flex shrink-0 items-center gap-2">
+        <span className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {/* Miniature curved moss trail preview with 3 organic stones */}
-          <svg viewBox="0 0 68 20" className="h-[18px] w-[62px]" aria-hidden="true">
+          <svg viewBox="0 0 68 20" className="h-[15px] w-[50px] sm:h-[18px] sm:w-[62px]" aria-hidden="true">
             <path
               d="M4 13 Q20 6 34 11 T64 9"
               fill="none"
@@ -337,7 +337,7 @@ function FocusPathGarden({
             value={focusPath.task}
             onChange={(e) => onSetTask(e.target.value)}
             placeholder="Main intention for this session…"
-            className="h-9 w-full border-b border-[#CFCAC0] bg-transparent px-1 text-[12.5px] font-medium text-[#2C3A2E] placeholder:text-[#7E8C80] focus:border-[#4F7051] focus:outline-none"
+            className="h-8 w-full border-b border-[#CFCAC0] bg-transparent px-1 text-[11.5px] font-medium text-[#2C3A2E] placeholder:text-[#7E8C80] focus:border-[#4F7051] focus:outline-none sm:h-9 sm:text-[12.5px]"
           />
 
           {/* Winding miniature stepping-stone garden trail */}
@@ -419,16 +419,16 @@ function FocusPathGarden({
                 value={stepInput}
                 onChange={(e) => setStepInput(e.target.value)}
                 placeholder={`Name stepping stone ${totalSteps + 1} (optional)`}
-                className="h-9 min-w-0 flex-1 rounded-xl border border-[#D8D4C7] bg-[#FAF9F3] px-3 text-[12px] text-[#2C3A2E] placeholder:text-[#7E8C80] focus:border-[#4F7051] focus:outline-none"
+                className="h-8 min-w-0 flex-1 rounded-lg border border-[#D8D4C7] bg-[#FAF9F3] px-2.5 text-[11px] text-[#2C3A2E] placeholder:text-[#7E8C80] focus:border-[#4F7051] focus:outline-none sm:h-9 sm:rounded-xl sm:px-3 sm:text-[12px]"
               />
               <button
                 type="submit"
                 disabled={!stepInput.trim()}
                 aria-label="Place stepping stone"
                 data-testid="focus-step-add-btn"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#4F7051] text-[#FAF9F3] transition-colors hover:bg-[#425F44] disabled:opacity-40"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#4F7051] text-[#FAF9F3] transition-colors hover:bg-[#425F44] disabled:opacity-40 sm:h-9 sm:w-9 sm:rounded-xl"
               >
-                <Plus className="h-4 w-4" strokeWidth={2.2} />
+                <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={2.2} />
               </button>
             </form>
           )}
@@ -527,14 +527,14 @@ export function ControlDock({
   // IDLE LANDING STATE
   if (status === 'idle') {
     return (
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center px-3 pb-[max(1.85rem,calc(env(safe-area-inset-bottom)+1.5rem))] lg:items-start lg:px-6 lg:pb-[max(2.1rem,calc(env(safe-area-inset-bottom)+1.5rem))] [@media(max-height:520px)]:inset-y-0 [@media(max-height:520px)]:left-auto [@media(max-height:520px)]:right-0 [@media(max-height:520px)]:w-[286px] [@media(max-height:520px)]:justify-center [@media(max-height:520px)]:px-3 [@media(max-height:520px)]:py-2">
-        <div className="pointer-events-auto botanical-surface w-full max-w-[400px] max-h-[44dvh] overflow-y-auto overflow-x-hidden rounded-[22px] p-3 sm:max-h-[42dvh] sm:p-4 lg:max-h-[calc(100dvh-6rem)] lg:rounded-[24px] lg:p-5 [@media(max-height:520px)]:max-h-[calc(100dvh-2.2rem)] [@media(max-height:520px)]:max-w-none [@media(max-height:520px)]:rounded-[20px] [@media(max-height:520px)]:p-3">
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center px-2.5 pb-[max(1.35rem,calc(env(safe-area-inset-bottom)+1.05rem))] sm:px-3 sm:pb-[max(1.85rem,calc(env(safe-area-inset-bottom)+1.5rem))] lg:items-start lg:px-6 lg:pb-[max(2.1rem,calc(env(safe-area-inset-bottom)+1.5rem))] [@media(max-height:520px)]:inset-y-0 [@media(max-height:520px)]:left-auto [@media(max-height:520px)]:right-0 [@media(max-height:520px)]:w-[286px] [@media(max-height:520px)]:justify-center [@media(max-height:520px)]:px-3 [@media(max-height:520px)]:py-2">
+        <div className="pointer-events-auto botanical-surface w-full max-w-[308px] max-h-[42dvh] overflow-y-auto overflow-x-hidden rounded-[18px] p-2.5 sm:max-w-[400px] sm:max-h-[42dvh] sm:rounded-[22px] sm:p-4 lg:max-h-[calc(100dvh-6rem)] lg:rounded-[24px] lg:p-5 [@media(max-height:520px)]:max-h-[calc(100dvh-2.2rem)] [@media(max-height:520px)]:max-w-none [@media(max-height:520px)]:rounded-[20px] [@media(max-height:520px)]:p-3">
           <div className="flex flex-col items-center text-center">
-            <p className="text-[11px] font-medium text-[#5A6B5C] sm:text-[11.5px] [@media(max-height:520px)]:hidden">
+            <p className="text-[9.5px] font-medium text-[#5A6B5C] sm:text-[11.5px] [@media(max-height:520px)]:hidden">
               Choose a focus duration to awaken the sanctuary.
             </p>
             <div
-              className="font-display tabular-nums mt-0.5 text-[clamp(1.95rem,5vw,2.85rem)] font-normal leading-none tracking-[-0.03em] text-[#2C3A2E] [@media(max-height:520px)]:text-[2rem]"
+              className="font-display tabular-nums mt-0.5 text-[1.72rem] sm:text-[clamp(1.95rem,5vw,2.85rem)] font-normal leading-none tracking-[-0.03em] text-[#2C3A2E] [@media(max-height:520px)]:text-[2rem]"
               aria-live="off"
               data-testid="timer-display"
             >
@@ -544,7 +544,7 @@ export function ControlDock({
 
           {/* Duration selector segmented row — keeps Custom available on every viewport */}
           <div
-            className="mt-2.5 flex flex-nowrap items-center justify-between gap-0.5 rounded-xl bg-[#EFECE2] p-1 sm:gap-1"
+            className="mt-1.5 flex flex-nowrap items-center justify-between gap-0.5 rounded-lg bg-[#EFECE2] p-0.5 sm:mt-2.5 sm:gap-1 sm:rounded-xl sm:p-1"
             role="group"
             aria-label="Focus duration"
           >
@@ -557,7 +557,7 @@ export function ControlDock({
                   onClick={() => onSelectDuration(min)}
                   aria-pressed={active}
                   aria-label={`${min} min`}
-                  className={`min-h-[44px] flex-1 rounded-lg px-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 sm:px-2 sm:text-[12px] [@media(max-height:520px)]:min-h-[36px] [@media(max-height:520px)]:px-1 [@media(max-height:520px)]:text-[10.5px] ${
+                  className={`min-h-[32px] flex-1 rounded-md px-0.5 text-[10px] font-medium transition-colors whitespace-nowrap shrink-0 sm:min-h-[44px] sm:rounded-lg sm:px-2 sm:text-[12px] [@media(max-height:520px)]:min-h-[36px] [@media(max-height:520px)]:px-1 [@media(max-height:520px)]:text-[10.5px] ${
                     active
                       ? 'bg-[#FAF9F3] text-[#253328] shadow-xs'
                       : 'text-[var(--surface-ink-muted)] hover:text-[var(--surface-ink)]'
@@ -574,7 +574,7 @@ export function ControlDock({
               aria-expanded={customOpen}
               aria-pressed={customOpen || !isPreset}
               data-testid="custom-duration-btn"
-              className={`min-h-[44px] flex-1 rounded-lg px-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 sm:px-2 sm:text-[12px] [@media(max-height:520px)]:min-h-[36px] [@media(max-height:520px)]:px-1.5 [@media(max-height:520px)]:text-[10.5px] ${
+              className={`min-h-[32px] flex-1 rounded-md px-0.5 text-[10px] font-medium transition-colors whitespace-nowrap shrink-0 sm:min-h-[44px] sm:rounded-lg sm:px-2 sm:text-[12px] [@media(max-height:520px)]:min-h-[36px] [@media(max-height:520px)]:px-1.5 [@media(max-height:520px)]:text-[10.5px] ${
                 customOpen || !isPreset
                   ? 'bg-[#FAF9F3] text-[#253328] shadow-xs'
                   : 'text-[var(--surface-ink-muted)] hover:text-[var(--surface-ink)]'
@@ -585,8 +585,8 @@ export function ControlDock({
           </div>
 
           {customOpen && (
-            <form onSubmit={handleCustomSubmit} className="mt-2 flex flex-col gap-1.5" noValidate>
-              <div className="flex items-center gap-2">
+            <form onSubmit={handleCustomSubmit} className="mt-1.5 flex flex-col gap-1 sm:mt-2 sm:gap-1.5" noValidate>
+              <div className="flex items-center gap-1.5 sm:gap-2">
                 <label htmlFor="custom-minutes" className="sr-only">
                   Custom focus minutes (1 to 180)
                 </label>
@@ -604,17 +604,17 @@ export function ControlDock({
                     if (customError) setCustomError(null);
                   }}
                   placeholder="Minutes (1–180)"
-                  className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-[#D4D0C2] bg-[#FAF9F3] px-3 text-sm text-[#2C3A2E] tabular-nums placeholder:text-[#7E8C80] focus:border-[#5E8160] focus:outline-none"
+                  className="min-h-[34px] min-w-0 flex-1 rounded-lg border border-[#D4D0C2] bg-[#FAF9F3] px-2.5 text-xs text-[#2C3A2E] tabular-nums placeholder:text-[#7E8C80] focus:border-[#5E8160] focus:outline-none sm:min-h-[44px] sm:rounded-xl sm:px-3 sm:text-sm"
                 />
                 <button
                   type="submit"
-                  className="min-h-[44px] rounded-xl bg-[#DCEBDD] px-4 text-sm font-medium text-[#2C3A2E] transition-colors hover:bg-[#CDE0CE] whitespace-nowrap shrink-0"
+                  className="min-h-[34px] rounded-lg bg-[#DCEBDD] px-3 text-xs font-medium text-[#2C3A2E] transition-colors hover:bg-[#CDE0CE] whitespace-nowrap shrink-0 sm:min-h-[44px] sm:rounded-xl sm:px-4 sm:text-sm"
                 >
                   Set
                 </button>
               </div>
               {customError && (
-                <p role="alert" className="pl-1 text-xs text-[#8C4A3E]">
+                <p role="alert" className="pl-1 text-[11px] text-[#8C4A3E] sm:text-xs">
                   {customError}
                 </p>
               )}
@@ -637,9 +637,9 @@ export function ControlDock({
           <button
             type="button"
             onClick={onStart}
-            className="mt-3 inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#466849] px-5 text-[14px] font-medium text-[#FAF9F3] transition-colors hover:bg-[#3A593D] active:bg-[#314B33] [@media(max-height:520px)]:min-h-[40px] [@media(max-height:520px)]:text-[13px]"
+            className="mt-2 inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#466849] px-4 text-[12.5px] font-medium text-[#FAF9F3] transition-colors hover:bg-[#3A593D] active:bg-[#314B33] sm:mt-3 sm:min-h-[46px] sm:gap-2 sm:rounded-2xl sm:px-5 sm:text-[14px] [@media(max-height:520px)]:min-h-[40px] [@media(max-height:520px)]:text-[13px]"
           >
-            <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+            <Play className="h-3.5 w-3.5 fill-current sm:h-4 sm:w-4" aria-hidden="true" />
             <span>Start Focus</span>
           </button>
         </div>
@@ -663,7 +663,7 @@ export function ControlDock({
           onRevealControls();
         }
       }}
-      className={`pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center px-3 pb-[max(1.85rem,calc(env(safe-area-inset-bottom)+1.5rem))] lg:items-start lg:px-6 lg:pb-[max(2.1rem,calc(env(safe-area-inset-bottom)+1.5rem))] [@media(max-height:520px)]:inset-y-0 [@media(max-height:520px)]:left-auto [@media(max-height:520px)]:right-0 [@media(max-height:520px)]:w-[258px] [@media(max-height:520px)]:items-end [@media(max-height:520px)]:justify-center [@media(max-height:520px)]:px-3 [@media(max-height:520px)]:py-2 transition-opacity duration-500 ${
+      className={`pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center px-2.5 pb-[max(1.35rem,calc(env(safe-area-inset-bottom)+1.05rem))] sm:px-3 sm:pb-[max(1.85rem,calc(env(safe-area-inset-bottom)+1.5rem))] lg:items-start lg:px-6 lg:pb-[max(2.1rem,calc(env(safe-area-inset-bottom)+1.5rem))] [@media(max-height:520px)]:inset-y-0 [@media(max-height:520px)]:left-auto [@media(max-height:520px)]:right-0 [@media(max-height:520px)]:w-[258px] [@media(max-height:520px)]:items-end [@media(max-height:520px)]:justify-center [@media(max-height:520px)]:px-3 [@media(max-height:520px)]:py-2 transition-opacity duration-500 ${
         isFadedNow ? 'opacity-30 hover:opacity-100 focus-within:opacity-100' : 'opacity-100'
       }`}
     >
@@ -671,28 +671,28 @@ export function ControlDock({
         type="button"
         onClick={onToggleControlsHidden}
         aria-expanded={!controlsHidden}
-        className="pointer-events-auto botanical-surface-subtle mb-2 inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-4 text-[11.5px] font-medium text-[var(--surface-ink-muted)] transition-colors hover:bg-[#FAF9F3]/90 hover:text-[var(--surface-ink)] [@media(max-height:520px)]:min-h-[36px]"
+        className="pointer-events-auto botanical-surface-subtle mb-1.5 inline-flex min-h-[30px] items-center gap-1 rounded-full px-3 text-[10px] font-medium text-[var(--surface-ink-muted)] transition-colors hover:bg-[#FAF9F3]/90 hover:text-[var(--surface-ink)] sm:mb-2 sm:min-h-[44px] sm:gap-1.5 sm:px-4 sm:text-[11.5px] [@media(max-height:520px)]:min-h-[36px]"
       >
         {controlsHidden ? (
           <>
-            <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+            <ChevronUp className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
             <span>Show</span>
           </>
         ) : (
           <>
-            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+            <ChevronDown className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
             <span>Hide</span>
           </>
         )}
       </button>
 
       {!controlsHidden && (
-        <div className="pointer-events-auto botanical-surface relative w-full max-w-[348px] max-h-[38dvh] overflow-y-auto overflow-x-hidden rounded-[22px] px-4 py-3 sm:px-4 lg:max-h-[calc(100dvh-6.2rem)] [@media(max-height:520px)]:max-h-[calc(100dvh-2.2rem)] [@media(max-height:520px)]:max-w-none [@media(max-height:520px)]:p-3">
-          <div className="flex items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
+        <div className="pointer-events-auto botanical-surface relative w-full max-w-[292px] max-h-[38dvh] overflow-y-auto overflow-x-hidden rounded-[18px] px-3 py-2 sm:max-w-[348px] sm:rounded-[22px] sm:px-4 sm:py-3 lg:max-h-[calc(100dvh-6.2rem)] [@media(max-height:520px)]:max-h-[calc(100dvh-2.2rem)] [@media(max-height:520px)]:max-w-none [@media(max-height:520px)]:p-3">
+          <div className="flex items-center justify-between gap-2 sm:gap-2.5">
+            <div className="flex items-center gap-2 min-w-0 sm:gap-2.5">
               <svg
                 viewBox="0 0 46 46"
-                className="h-11 w-11 shrink-0 -rotate-90"
+                className="h-9 w-9 shrink-0 -rotate-90 sm:h-11 sm:w-11"
                 aria-hidden="true"
                 data-testid="timer-progress-ring"
               >
@@ -719,27 +719,27 @@ export function ControlDock({
               </svg>
               <div className="min-w-0">
                 <div
-                  className="font-display tabular-nums text-[1.6rem] font-normal leading-none tracking-[-0.03em] text-[var(--surface-ink)] [@media(max-height:520px)]:text-[1.45rem]"
+                  className="font-display tabular-nums text-[1.28rem] font-normal leading-none tracking-[-0.03em] text-[var(--surface-ink)] sm:text-[1.6rem] [@media(max-height:520px)]:text-[1.45rem]"
                   data-testid="timer-display"
                   aria-label={`${countdown} remaining`}
                 >
                   {countdown}
                 </div>
-                <p className="mt-0.5 truncate text-[10.5px] font-medium text-[var(--surface-ink-muted)]" data-testid="stage-label">
+                <p className="mt-0.5 truncate text-[9.5px] font-medium text-[var(--surface-ink-muted)] sm:text-[10.5px]" data-testid="stage-label">
                   {status === 'paused' ? `Paused · ${stageText}` : stageText}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               {status === 'running' ? (
                 <button
                   type="button"
                   onClick={onPause}
                   aria-label="Pause session"
-                  className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-[#466849] px-3.5 text-xs font-medium text-[#FAF9F3] transition-colors hover:bg-[#3A593D] whitespace-nowrap shrink-0"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#466849] px-2.5 text-[11px] font-medium text-[#FAF9F3] transition-colors hover:bg-[#3A593D] whitespace-nowrap shrink-0 sm:h-11 sm:gap-1.5 sm:rounded-xl sm:px-3.5 sm:text-xs"
                 >
-                  <Pause className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                  <Pause className="h-3 w-3 fill-current sm:h-3.5 sm:w-3.5" aria-hidden="true" />
                   <span className="[@media(max-height:520px)]:hidden">Pause</span>
                 </button>
               ) : (
@@ -747,9 +747,9 @@ export function ControlDock({
                   type="button"
                   onClick={onResume}
                   aria-label="Resume session"
-                  className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-[#466849] px-3.5 text-xs font-medium text-[#FAF9F3] transition-colors hover:bg-[#3A593D] whitespace-nowrap shrink-0"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#466849] px-2.5 text-[11px] font-medium text-[#FAF9F3] transition-colors hover:bg-[#3A593D] whitespace-nowrap shrink-0 sm:h-11 sm:gap-1.5 sm:rounded-xl sm:px-3.5 sm:text-xs"
                 >
-                  <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                  <Play className="h-3 w-3 fill-current sm:h-3.5 sm:w-3.5" aria-hidden="true" />
                   <span className="[@media(max-height:520px)]:hidden">Resume</span>
                 </button>
               )}
@@ -766,9 +766,9 @@ export function ControlDock({
                 aria-label="Reset session"
                 title="Reset"
                 data-testid="reset-session-btn"
-                className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-black/[0.12] bg-[#FAF9F3]/85 text-[var(--surface-ink-muted)] transition-colors hover:bg-[#FAF9F3] hover:text-[var(--surface-ink)] shrink-0"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-black/[0.12] bg-[#FAF9F3]/85 text-[var(--surface-ink-muted)] transition-colors hover:bg-[#FAF9F3] hover:text-[var(--surface-ink)] shrink-0 sm:h-11 sm:w-11 sm:rounded-xl"
               >
-                <RotateCcw className="h-4 w-4" strokeWidth={1.85} />
+                <RotateCcw className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={1.85} />
               </button>
             </div>
           </div>
@@ -778,15 +778,15 @@ export function ControlDock({
               role="alertdialog"
               aria-label="Confirm session reset"
               data-testid="reset-confirm-dialog"
-              className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-[#8C4A3E]/25 bg-[#FBF6F3]/95 px-3 py-2"
+              className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[#8C4A3E]/25 bg-[#FBF6F3]/95 px-2.5 py-1.5 sm:mt-2.5 sm:rounded-xl sm:px-3 sm:py-2"
             >
-              <p className="text-[11.5px] font-medium text-[#5E3028]">Reset this session?</p>
-              <div className="flex items-center gap-1.5">
+              <p className="text-[10.5px] font-medium text-[#5E3028] sm:text-[11.5px]">Reset this session?</p>
+              <div className="flex items-center gap-1 sm:gap-1.5">
                 <button
                   type="button"
                   onClick={() => setConfirmResetOpen(false)}
                   data-testid="reset-cancel-btn"
-                  className="min-h-[44px] rounded-lg px-3 text-[12px] font-medium text-[#4D5E50] transition-colors hover:bg-black/[0.06]"
+                  className="min-h-[30px] rounded-md px-2.5 text-[11px] font-medium text-[#4D5E50] transition-colors hover:bg-black/[0.06] sm:min-h-[44px] sm:rounded-lg sm:px-3 sm:text-[12px]"
                 >
                   Keep
                 </button>
@@ -797,7 +797,7 @@ export function ControlDock({
                     onReset();
                   }}
                   data-testid="reset-confirm-btn"
-                  className="min-h-[44px] rounded-lg bg-[#8C4A3E] px-3 text-[12px] font-medium text-[#FAF9F3] transition-colors hover:bg-[#763D32]"
+                  className="min-h-[30px] rounded-md bg-[#8C4A3E] px-2.5 text-[11px] font-medium text-[#FAF9F3] transition-colors hover:bg-[#763D32] sm:min-h-[44px] sm:rounded-lg sm:px-3 sm:text-[12px]"
                 >
                   Reset
                 </button>

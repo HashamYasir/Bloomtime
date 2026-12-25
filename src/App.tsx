@@ -448,11 +448,11 @@ export function App() {
           {!controlsHidden && (
             <footer
               aria-label="Developer credit"
-              className={`pointer-events-none fixed inset-x-0 bottom-0 z-10 flex items-center justify-center px-4 pb-[max(0.45rem,env(safe-area-inset-bottom))] transition-opacity duration-500 ${
+              className={`pointer-events-none fixed inset-x-0 bottom-0 z-10 flex items-center justify-center px-3 pb-[max(0.32rem,env(safe-area-inset-bottom))] sm:px-4 sm:pb-[max(0.45rem,env(safe-area-inset-bottom))] transition-opacity duration-500 ${
                 idleFaded && status === 'running' ? 'opacity-0 pointer-events-none' : 'opacity-90'
               }`}
             >
-              <p className="pointer-events-auto text-[10.5px] leading-none tracking-[0.02em] text-[#FAF9F3]/88 [text-shadow:0_1px_5px_rgba(12,20,14,0.92)]">
+              <p className="pointer-events-auto text-[9.5px] sm:text-[10.5px] leading-none tracking-[0.02em] text-[#FAF9F3]/88 [text-shadow:0_1px_5px_rgba(12,20,14,0.92)]">
                 <span>Made by Hasham Yasir</span>
                 <span className="mx-1.5 opacity-60" aria-hidden="true">·</span>
                 <a

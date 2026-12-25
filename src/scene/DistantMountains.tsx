@@ -52,18 +52,20 @@ const MOUNTAIN_FRAGMENT = `
 
     // Sun forward-scattering atmospheric veil radiating gently around the visible sun
     vec3 viewDir = normalize(vWorldPos);
-    float sunGlow = pow(max(0.0, dot(viewDir, normalize(uSunDir))), 7.0);
-    body = mix(body, uSunScatterColor, sunGlow * (0.28 + uHazeStrength * 0.34));
+    float sunGlow = pow(max(0.0, dot(viewDir, normalize(uSunDir))), 8.5);
+    body = mix(body, uSunScatterColor, sunGlow * (0.22 + uHazeStrength * 0.28));
 
-    // Soft backlit golden rim along mountain crests near sunset azimuth
-    float crestLight = smoothstep(0.84, 1.0, vElev) * (0.12 + sunGlow * 0.35 + uBloom * 0.1);
-    body = mix(body, uSunScatterColor, clamp(crestLight * 0.55, 0.0, 0.6));
+    // Soft backlit golden-peach rim along mountain crests near sunset azimuth
+    float crestLight = smoothstep(0.84, 1.0, vElev) * (0.10 + sunGlow * 0.28 + uBloom * 0.08);
+    body = mix(body, uSunScatterColor, clamp(crestLight * 0.45, 0.0, 0.48));
 
     // Pooling valley floor mist blending ridges smoothly into garden hills & sky
-    float lowerMist = (1.0 - smoothstep(0.0, 0.48, vElev)) * (0.44 + uHazeStrength * 0.32);
-    vec3 finalCol = mix(body, uMistColor, clamp(lowerMist + uHazeStrength * 0.42, 0.0, 0.92));
+    float lowerMist = (1.0 - smoothstep(0.0, 0.48, vElev)) * (0.42 + uHazeStrength * 0.32);
+    vec3 finalCol = mix(body, uMistColor, clamp(lowerMist + uHazeStrength * 0.42, 0.0, 0.9));
 
     gl_FragColor = vec4(finalCol, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -171,15 +173,15 @@ export function DistantMountains({ growthRef, quality, isBreakMode = false }: Di
     for (let i = 0; i < rangeAssets.length; i++) {
       const ra = rangeAssets[i];
       if (isBreakMode) {
-        ra.uniforms.uBaseColor.value.set('#22304C').lerp(tmpMist, 0.35);
-        ra.uniforms.uRidgeColor.value.set('#2E4062').lerp(tmpMist, 0.38);
+        ra.uniforms.uBaseColor.value.set('#0E1628').lerp(tmpMist, 0.22);
+        ra.uniforms.uRidgeColor.value.set('#16233E').lerp(tmpMist, 0.26);
       } else {
-        ra.uniforms.uBaseColor.value.copy(ra.baseM).lerp(ra.baseB, p).lerp(tmpMist, m.mountainHazeBoost * 0.45);
-        ra.uniforms.uRidgeColor.value.copy(ra.ridgeM).lerp(ra.ridgeB, p).lerp(tmpMist, m.mountainHazeBoost * 0.55);
+        ra.uniforms.uBaseColor.value.copy(ra.baseM).lerp(ra.baseB, p).lerp(tmpMist, m.mountainHazeBoost * 0.34);
+        ra.uniforms.uRidgeColor.value.copy(ra.ridgeM).lerp(ra.ridgeB, p).lerp(tmpMist, m.mountainHazeBoost * 0.38);
       }
       ra.uniforms.uMistColor.value.copy(tmpMist);
       ra.uniforms.uSunScatterColor.value.copy(tmpScatter);
-      ra.uniforms.uHazeStrength.value = Math.min(0.95, ra.spec.hazeStrength + m.mountainHazeBoost);
+      ra.uniforms.uHazeStrength.value = Math.min(0.84, ra.spec.hazeStrength + m.mountainHazeBoost * 0.82);
       ra.uniforms.uBloom.value = m.sunOpacity;
     }
   });

@@ -24,16 +24,16 @@ interface FlareGhostSpec {
 }
 
 const FLARE_SPECS: readonly FlareGhostSpec[] = [
-  // Warm atmospheric veiling glow hugging the sun on the lens
-  { axisT: 1.0, size: 0.92, color: '#FFE0A6', opacity: 0.24, kind: 'halo' },
-  // Delicate horizontal anamorphic sunlight reflection streak
-  { axisT: 1.0, size: 1.25, color: '#FFDFB0', opacity: 0.16, kind: 'streak' },
-  // Soft internal optical reflections trailing gently across the lens axis
-  { axisT: 0.56, size: 0.18, color: '#FFD99E', opacity: 0.12, kind: 'bokeh' },
-  { axisT: 0.22, size: 0.11, color: '#FFC9A2', opacity: 0.1, kind: 'ring' },
-  { axisT: -0.18, size: 0.22, color: '#E8E3BD', opacity: 0.085, kind: 'bokeh' },
-  { axisT: -0.48, size: 0.14, color: '#FBD2A6', opacity: 0.095, kind: 'bokeh' },
-  { axisT: -0.78, size: 0.28, color: '#F8D4B2', opacity: 0.075, kind: 'ring' },
+  // Gentle atmospheric veiling glow hugging the sun on the lens
+  { axisT: 1.0, size: 0.84, color: '#FFE0B2', opacity: 0.24, kind: 'halo' },
+  // Soft cinematic horizontal anamorphic sunlight reflection sheen
+  { axisT: 1.0, size: 1.15, color: '#FFD6A2', opacity: 0.16, kind: 'streak' },
+  // Delicate warm bokeh ghosts trailing smoothly along the optical axis
+  { axisT: 0.56, size: 0.16, color: '#FFDEA8', opacity: 0.095, kind: 'bokeh' },
+  { axisT: 0.22, size: 0.1, color: '#F5C4A8', opacity: 0.075, kind: 'ring' },
+  { axisT: -0.18, size: 0.2, color: '#E2D0DC', opacity: 0.065, kind: 'bokeh' },
+  { axisT: -0.48, size: 0.13, color: '#F5C2AC', opacity: 0.07, kind: 'bokeh' },
+  { axisT: -0.78, size: 0.24, color: '#EBC0C6', opacity: 0.055, kind: 'ring' },
 ];
 
 function createSoftGlowTexture(): THREE.CanvasTexture {

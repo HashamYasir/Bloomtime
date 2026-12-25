@@ -446,15 +446,15 @@ export function GardenScene({
         castShadow={castShadow}
         shadow-mapSize-width={shadowMapRes}
         shadow-mapSize-height={shadowMapRes}
-        shadow-camera-left={-11.5}
-        shadow-camera-right={11.5}
-        shadow-camera-top={11.5}
-        shadow-camera-bottom={-11.5}
-        shadow-camera-near={1}
-        shadow-camera-far={54}
-        shadow-bias={-0.0005}
-        shadow-normalBias={0.028}
-        shadow-radius={3}
+        shadow-camera-left={-10.5}
+        shadow-camera-right={10.5}
+        shadow-camera-top={9.5}
+        shadow-camera-bottom={-9.5}
+        shadow-camera-near={4}
+        shadow-camera-far={48}
+        shadow-bias={-0.00035}
+        shadow-normalBias={0.024}
+        shadow-radius={3.5}
       />
       <directionalLight
         ref={fillLightRef}

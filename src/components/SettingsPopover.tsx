@@ -89,33 +89,33 @@ export function SettingsPopover({
       id="bloom-settings-popover"
       role="dialog"
       aria-label="Settings"
-      className="botanical-surface absolute right-0 top-[calc(100%+10px)] z-30 w-[280px] max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-[20px] p-4 sm:w-[292px]"
+      className="botanical-surface absolute right-0 top-[calc(100%+8px)] z-30 w-[238px] max-w-[calc(100vw-1.25rem)] max-h-[calc(100dvh-4.5rem)] overflow-y-auto rounded-[16px] p-2.5 sm:top-[calc(100%+10px)] sm:w-[292px] sm:rounded-[20px] sm:p-4"
     >
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-0.5 sm:gap-1">
         <button
           type="button"
           role="switch"
           aria-checked={!muted}
           onClick={onToggleMute}
-          className="flex min-h-[44px] w-full items-center justify-between rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-black/[0.04]"
+          className="flex min-h-[34px] w-full items-center justify-between rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-black/[0.04] sm:min-h-[44px] sm:rounded-xl sm:px-2.5 sm:py-2"
         >
-          <span className="inline-flex items-center gap-2.5 text-[13px] font-medium text-[var(--surface-ink)]">
+          <span className="inline-flex items-center gap-2 text-[11.5px] font-medium text-[var(--surface-ink)] sm:gap-2.5 sm:text-[13px]">
             {muted ? (
-              <VolumeX className="h-4 w-4 text-[var(--surface-ink-muted)]" strokeWidth={1.8} />
+              <VolumeX className="h-3.5 w-3.5 text-[var(--surface-ink-muted)] sm:h-4 sm:w-4" strokeWidth={1.8} />
             ) : (
-              <Volume2 className="h-4 w-4 text-[#4F7051]" strokeWidth={1.8} />
+              <Volume2 className="h-3.5 w-3.5 text-[#4F7051] sm:h-4 sm:w-4" strokeWidth={1.8} />
             )}
             Ambient sound
           </span>
           <span
             aria-hidden="true"
-            className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${
+            className={`relative inline-flex h-[18px] w-8 shrink-0 rounded-full transition-colors sm:h-5 sm:w-9 ${
               !muted ? 'bg-[#4F7051]' : 'bg-[#BFC2BA]'
             }`}
           >
             <span
-              className={`absolute top-0.5 h-4 w-4 rounded-full bg-[#FAF9F3] shadow-xs transition-transform ${
-                !muted ? 'translate-x-[18px]' : 'translate-x-0.5'
+              className={`absolute top-0.5 h-3.5 w-3.5 rounded-full bg-[#FAF9F3] shadow-xs transition-transform sm:h-4 sm:w-4 ${
+                !muted ? 'translate-x-[15px] sm:translate-x-[18px]' : 'translate-x-0.5'
               }`}
             />
           </span>
@@ -126,21 +126,21 @@ export function SettingsPopover({
           role="switch"
           aria-checked={reducedMotion}
           onClick={onToggleReducedMotion}
-          className="flex min-h-[44px] w-full items-center justify-between rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-black/[0.04]"
+          className="flex min-h-[34px] w-full items-center justify-between rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-black/[0.04] sm:min-h-[44px] sm:rounded-xl sm:px-2.5 sm:py-2"
         >
-          <span className="inline-flex items-center gap-2.5 text-[13px] font-medium text-[var(--surface-ink)]">
-            <Wind className="h-4 w-4 text-[var(--surface-ink-muted)]" strokeWidth={1.8} />
+          <span className="inline-flex items-center gap-2 text-[11.5px] font-medium text-[var(--surface-ink)] sm:gap-2.5 sm:text-[13px]">
+            <Wind className="h-3.5 w-3.5 text-[var(--surface-ink-muted)] sm:h-4 sm:w-4" strokeWidth={1.8} />
             Reduced motion
           </span>
           <span
             aria-hidden="true"
-            className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${
+            className={`relative inline-flex h-[18px] w-8 shrink-0 rounded-full transition-colors sm:h-5 sm:w-9 ${
               reducedMotion ? 'bg-[#4F7051]' : 'bg-[#BFC2BA]'
             }`}
           >
             <span
-              className={`absolute top-0.5 h-4 w-4 rounded-full bg-[#FAF9F3] shadow-xs transition-transform ${
-                reducedMotion ? 'translate-x-[18px]' : 'translate-x-0.5'
+              className={`absolute top-0.5 h-3.5 w-3.5 rounded-full bg-[#FAF9F3] shadow-xs transition-transform sm:h-4 sm:w-4 ${
+                reducedMotion ? 'translate-x-[15px] sm:translate-x-[18px]' : 'translate-x-0.5'
               }`}
             />
           </span>
@@ -153,25 +153,25 @@ export function SettingsPopover({
             aria-checked={notificationsEnabled}
             data-testid="notifications-toggle"
             onClick={onToggleNotifications}
-            className="flex min-h-[44px] w-full items-center justify-between rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-black/[0.04]"
+            className="flex min-h-[34px] w-full items-center justify-between rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-black/[0.04] sm:min-h-[44px] sm:rounded-xl sm:px-2.5 sm:py-2"
           >
-            <span className="inline-flex items-center gap-2.5 text-[13px] font-medium text-[var(--surface-ink)]">
+            <span className="inline-flex items-center gap-2 text-[11.5px] font-medium text-[var(--surface-ink)] sm:gap-2.5 sm:text-[13px]">
               {notificationsEnabled ? (
-                <Bell className="h-4 w-4 text-[#4F7051]" strokeWidth={1.8} />
+                <Bell className="h-3.5 w-3.5 text-[#4F7051] sm:h-4 sm:w-4" strokeWidth={1.8} />
               ) : (
-                <BellOff className="h-4 w-4 text-[var(--surface-ink-muted)]" strokeWidth={1.8} />
+                <BellOff className="h-3.5 w-3.5 text-[var(--surface-ink-muted)] sm:h-4 sm:w-4" strokeWidth={1.8} />
               )}
               Session alert
             </span>
             <span
               aria-hidden="true"
-              className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${
+              className={`relative inline-flex h-[18px] w-8 shrink-0 rounded-full transition-colors sm:h-5 sm:w-9 ${
                 notificationsEnabled ? 'bg-[#4F7051]' : 'bg-[#BFC2BA]'
               }`}
             >
               <span
-                className={`absolute top-0.5 h-4 w-4 rounded-full bg-[#FAF9F3] shadow-xs transition-transform ${
-                  notificationsEnabled ? 'translate-x-[18px]' : 'translate-x-0.5'
+                className={`absolute top-0.5 h-3.5 w-3.5 rounded-full bg-[#FAF9F3] shadow-xs transition-transform sm:h-4 sm:w-4 ${
+                  notificationsEnabled ? 'translate-x-[15px] sm:translate-x-[18px]' : 'translate-x-0.5'
                 }`}
               />
             </span>
@@ -179,14 +179,14 @@ export function SettingsPopover({
         )}
       </div>
 
-      <div className="my-2.5 h-px bg-black/[0.08]" />
+      <div className="my-2 h-px bg-black/[0.08] sm:my-2.5" />
 
       <div>
-        <p className="px-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--surface-ink-muted)]">
+        <p className="px-2 text-[9.5px] font-semibold uppercase tracking-[0.08em] text-[var(--surface-ink-muted)] sm:text-[10.5px]">
           Break length
         </p>
         <div
-          className="mt-1.5 flex items-center gap-1 rounded-xl bg-black/[0.05] p-1"
+          className="mt-1 flex items-center gap-0.5 rounded-lg bg-black/[0.05] p-0.5 sm:mt-1.5 sm:gap-1 sm:rounded-xl sm:p-1"
           role="radiogroup"
           aria-label="Break length"
         >
@@ -200,7 +200,7 @@ export function SettingsPopover({
                 aria-checked={active}
                 data-testid={`break-option-${min}`}
                 onClick={() => onSelectBreakDuration(min)}
-                className={`min-h-[44px] flex-1 rounded-lg px-2 text-[12px] font-medium transition-colors whitespace-nowrap ${
+                className={`min-h-[32px] flex-1 rounded-md px-1.5 text-[10.5px] font-medium transition-colors whitespace-nowrap sm:min-h-[44px] sm:rounded-lg sm:px-2 sm:text-[12px] ${
                   active
                     ? 'bg-[#FAF9F3] text-[#253328] shadow-xs'
                     : 'text-[var(--surface-ink-muted)] hover:text-[var(--surface-ink)]'
@@ -213,12 +213,12 @@ export function SettingsPopover({
         </div>
       </div>
 
-      <div className="mt-3">
-        <p className="px-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--surface-ink-muted)]">
+      <div className="mt-2 sm:mt-3">
+        <p className="px-2 text-[9.5px] font-semibold uppercase tracking-[0.08em] text-[var(--surface-ink-muted)] sm:text-[10.5px]">
           Graphics quality
         </p>
         <div
-          className="mt-1.5 flex items-center gap-1 rounded-xl bg-black/[0.05] p-1"
+          className="mt-1 flex items-center gap-0.5 rounded-lg bg-black/[0.05] p-0.5 sm:mt-1.5 sm:gap-1 sm:rounded-xl sm:p-1"
           role="radiogroup"
           aria-label="Graphics quality"
         >
@@ -232,7 +232,7 @@ export function SettingsPopover({
                 aria-checked={active}
                 data-testid={`quality-option-${opt.id}`}
                 onClick={() => onSelectQualityMode(opt.id)}
-                className={`min-h-[44px] flex-1 rounded-lg px-2 text-[12px] font-medium transition-colors whitespace-nowrap ${
+                className={`min-h-[32px] flex-1 rounded-md px-1.5 text-[10.5px] font-medium transition-colors whitespace-nowrap sm:min-h-[44px] sm:rounded-lg sm:px-2 sm:text-[12px] ${
                   active
                     ? 'bg-[#FAF9F3] text-[#253328] shadow-xs'
                     : 'text-[var(--surface-ink-muted)] hover:text-[var(--surface-ink)]'
@@ -245,16 +245,16 @@ export function SettingsPopover({
         </div>
       </div>
 
-      <div className="my-2.5 h-px bg-black/[0.08]" />
+      <div className="my-2 h-px bg-black/[0.08] sm:my-2.5" />
 
       <button
         type="button"
         onClick={onExportPostcard}
         disabled={postcardBusy}
         data-testid="export-postcard-btn"
-        className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#4F7051]/12 px-3 text-[13px] font-medium text-[#2E4A30] transition-colors hover:bg-[#4F7051]/20 disabled:opacity-50"
+        className="flex min-h-[34px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#4F7051]/12 px-2.5 text-[11.5px] font-medium text-[#2E4A30] transition-colors hover:bg-[#4F7051]/20 disabled:opacity-50 sm:min-h-[44px] sm:gap-2 sm:rounded-xl sm:px-3 sm:text-[13px]"
       >
-        <Camera className="h-4 w-4" strokeWidth={1.85} />
+        <Camera className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={1.85} />
         <span>{postcardBusy ? 'Capturing postcard…' : 'Save postcard'}</span>
       </button>
     </div>

@@ -16,10 +16,10 @@ import { GardenTextureSet } from './textures';
 import {
   ModelErrorBoundary,
   PragodaGLB,
-  ToriiGateGLB,
   useNormalizedStoneLantern,
 } from './ModelRegistry';
 import { TaikoBridge } from './TaikoBridge';
+import { MyojinToriiGate } from './MyojinToriiGate';
 import { LIGHTING_CONFIG } from './lightingConfig';
 import { computeBreakMood, computeMood } from './mood';
 
@@ -84,8 +84,8 @@ function GlbStoneLanterns({
                     lanternMatsRef.current[idx] = el;
                   }}
                   color="#FFE09C"
-                  emissive="#FF9420"
-                  emissiveIntensity={0.48}
+                  emissive="#FFBC72"
+                  emissiveIntensity={0.36}
                   roughness={0.32}
                   metalness={0}
                 />
@@ -276,7 +276,7 @@ export function JapaneseVillage({
     const winLevel = isBreakMode ? 1 : g.windowLight * 0.85 + m.windowGlow * 0.15;
     windowMatsRef.current.forEach((mat) => {
       if (!mat) return;
-      mat.emissiveIntensity = THREE.MathUtils.lerp(0.03, 1.72, winLevel);
+      mat.emissiveIntensity = THREE.MathUtils.lerp(0.03, LIGHTING_CONFIG.emissive.windowBaseBloom, winLevel);
     });
 
     // Continuous overlapping per-lantern glow (no binary integer pops!)
@@ -285,8 +285,8 @@ export function JapaneseVillage({
       const isReward = LANTERN_SPOTS[i]?.isReward;
       const level = isBreakMode ? 1 : m.lanternLevels[i] ?? 0;
       const boost = isReward && lanternsLitByTask ? LIGHTING_CONFIG.emissive.lanternStep2Boost : 0;
-      const flicker = level > 0.05 || boost > 0 ? Math.sin(t * 3.1 + i * 1.7) * 0.07 * Math.max(level, boost > 0 ? 0.6 : 0) : 0;
-      const moodBase = level * (0.35 + m.lanternGlow * 1.35);
+      const flicker = level > 0.05 || boost > 0 ? Math.sin(t * 3.1 + i * 1.7) * 0.05 * Math.max(level, boost > 0 ? 0.6 : 0) : 0;
+      const moodBase = level * (0.28 + m.lanternGlow * 0.8);
       mat.emissiveIntensity = Math.max(0.0, moodBase + boost + flicker);
     });
 
@@ -463,58 +463,15 @@ export function JapaneseVillage({
         );
       })()}
 
-      {/* 2. Vermilion Torii Gate (tori_gate.glb aligned + procedural fallback) */}
-      {(() => {
-        const proceduralTorii = (
-          <group
-            name="torii-gate-fallback"
-            position={[TORII_ANCHOR.x, toriiY - 0.08, TORII_ANCHOR.z]}
-            rotation={[0, TORII_ANCHOR.rotY, 0]}
-          >
-            {[-0.82, 0.82].map((px, i) => (
-              <group key={i} position={[px, 0, 0]}>
-                <mesh position={[0, 0.15, 0]} castShadow={castShadow}>
-                  <cylinderGeometry args={[0.155, 0.19, 0.3, 10]} />
-                  <meshStandardMaterial map={textures.stoneMap} color="#585B56" roughness={0.9} />
-                </mesh>
-                <mesh position={[0, 1.06, 0]} castShadow={castShadow}>
-                  <cylinderGeometry args={[0.092, 0.118, 1.88, 10]} />
-                  <meshStandardMaterial color="#C04332" roughness={0.68} />
-                </mesh>
-              </group>
-            ))}
-            <mesh position={[0, 1.56, 0]} castShadow={castShadow}>
-              <boxGeometry args={[2.26, 0.12, 0.12]} />
-              <meshStandardMaterial color="#C04332" roughness={0.68} />
-            </mesh>
-            <mesh position={[0, 1.78, 0.04]}>
-              <boxGeometry args={[0.26, 0.36, 0.06]} />
-              <meshStandardMaterial color="#C8A256" metalness={0.45} roughness={0.42} />
-            </mesh>
-            <mesh position={[0, 1.78, 0.058]}>
-              <boxGeometry args={[0.2, 0.3, 0.04]} />
-              <meshStandardMaterial color="#252320" roughness={0.74} />
-            </mesh>
-            <mesh geometry={geos.kasagiMain} position={[0, 1.98, 0]} castShadow={castShadow}>
-              <meshStandardMaterial color="#B83E2F" roughness={0.68} />
-            </mesh>
-            <mesh geometry={geos.kasagiCap} position={[0, 2.08, 0]}>
-              <meshStandardMaterial color="#2F3438" roughness={0.78} />
-            </mesh>
-          </group>
-        );
-        return (
-          <ModelErrorBoundary fallback={proceduralTorii}>
-            <Suspense fallback={proceduralTorii}>
-              <ToriiGateGLB
-                position={[TORII_ANCHOR.x, toriiY, TORII_ANCHOR.z]}
-                rotY={TORII_ANCHOR.rotY}
-                castShadow={castShadow}
-              />
-            </Suspense>
-          </ModelErrorBoundary>
-        );
-      })()}
+
+
+      {/* 2. Handcrafted Myojin-style wooden Torii gate */}
+      <MyojinToriiGate
+        position={[TORII_ANCHOR.x, toriiY, TORII_ANCHOR.z]}
+        rotY={TORII_ANCHOR.rotY}
+        textures={textures}
+        castShadow={castShadow}
+      />
 
       {/* 3. Custom Procedural Japanese Taiko-bashi Arched Bridge */}
       <TaikoBridge
@@ -654,8 +611,8 @@ export function JapaneseVillage({
                     <sphereGeometry args={[0.11, 10, 8]} />
                     <meshStandardMaterial
                       color="#FFF0C8"
-                      emissive="#FFBA5A"
-                      emissiveIntensity={1.25}
+                      emissive="#FFBC72"
+                      emissiveIntensity={0.95}
                       roughness={0.42}
                     />
                   </mesh>

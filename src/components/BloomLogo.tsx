@@ -64,12 +64,18 @@ export function BloomLogo({
   showWordmark = true,
   monochrome = false,
   className = '',
-}: BloomLogoProps) {
+  wordmarkClassName = '',
+  markClassName = '',
+}: BloomLogoProps & { wordmarkClassName?: string; markClassName?: string }) {
   return (
     <span className={`inline-flex items-center gap-2.5 select-none ${className}`}>
-      <BloomLogoMark size={size} monochrome={monochrome} />
+      <span className={`inline-flex shrink-0 ${markClassName}`}>
+        <BloomLogoMark size={size} monochrome={monochrome} />
+      </span>
       {showWordmark && (
-        <span className="font-display text-[1.28rem] font-medium leading-none tracking-[-0.032em] text-[#2C3A2E] whitespace-nowrap">
+        <span
+          className={`font-display text-[1.28rem] font-medium leading-none tracking-[-0.032em] text-[#2C3A2E] whitespace-nowrap ${wordmarkClassName}`}
+        >
           Bloom<span className="italic font-normal text-[#4D6D50]">time</span>
         </span>
       )}

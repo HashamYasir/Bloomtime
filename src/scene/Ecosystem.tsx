@@ -863,8 +863,8 @@ export function Ecosystem({
               vec3 dir = normalize(vWorldPos);
               float h = dir.y;
 
-              vec3 lowToMid = mix(uHorizonColor, uMidColor, smoothstep(0.02, 0.22, h));
-              vec3 col = mix(lowToMid, uZenithColor, smoothstep(0.18, 0.56, h));
+              vec3 lowToMid = mix(uHorizonColor, uMidColor, smoothstep(0.02, 0.20, h));
+              vec3 col = mix(lowToMid, uZenithColor, smoothstep(0.16, 0.50, h));
 
               // Quiet moonlit starfield during break sessions (crisp pinpoint stars)
               if (uNight > 0.01 && h > 0.08) {
@@ -881,18 +881,18 @@ export function Ecosystem({
                 col += vec3(0.86, 0.92, 1.0) * star * 0.85 * twinkle * uNight;
               }
 
-              // Atmospheric golden sun / cool silver moon glow
+              // Soft atmospheric golden-peach sun / cool silver moon glow rising behind the saddle
               float sunDot = max(0.0, dot(dir, normalize(uSunDir)));
-              float wideGlow = pow(sunDot, mix(11.0, 16.0, uNight)) * (0.34 + uWarmth * 0.16) * uSunOpacity;
-              float innerHalo = pow(sunDot, mix(64.0, 48.0, uNight)) * mix(0.62, 0.45, uNight) * uSunOpacity;
-              float discEdge0 = mix(0.99945, 0.99905, uNight);
-              float discEdge1 = mix(0.99982, 0.99955, uNight);
+              float wideGlow = pow(sunDot, mix(14.0, 18.0, uNight)) * (0.28 + uWarmth * 0.14) * uSunOpacity;
+              float innerHalo = pow(sunDot, mix(88.0, 58.0, uNight)) * mix(0.68, 0.42, uNight) * uSunOpacity;
+              float discEdge0 = mix(0.99935, 0.99900, uNight);
+              float discEdge1 = mix(0.99976, 0.99948, uNight);
               float sunDisc = smoothstep(discEdge0, discEdge1, sunDot) * uSunOpacity;
-              float horizonFade = smoothstep(0.01, 0.09, h);
+              float horizonFade = smoothstep(0.015, 0.072, h);
 
-              col = mix(col, uSunHaloColor, clamp(wideGlow * 0.75, 0.0, 0.62));
+              col = mix(col, uSunHaloColor, clamp(wideGlow * 0.68, 0.0, 0.56));
               col += uSunHaloColor * innerHalo * 0.56 * horizonFade;
-              col = mix(col, uSunCoreColor, sunDisc * 0.98 * horizonFade);
+              col = mix(col, uSunCoreColor * 1.15, sunDisc * 0.98 * horizonFade);
 
               // Drifting overcast clouds at 0%, thinning into sunlit wisps at 100%
               vec2 cuv = dir.xz / (max(0.14, h + 0.08));
@@ -900,13 +900,15 @@ export function Ecosystem({
               float w1 = sin(cuv.x * 0.9 + cuv.y * 0.55) * 0.5 + 0.5;
               float w2 = sin(cuv.x * 2.1 - cuv.y * 1.3 + 1.4) * 0.5 + 0.5;
               float w3 = cos(cuv.x * 3.7 + cuv.y * 2.2 - 0.8) * 0.5 + 0.5;
-              float cloudThreshold = mix(0.32, 0.58, uSunOpacity);
+              float cloudThreshold = mix(0.30, 0.58, uSunOpacity);
               float cloudShape = smoothstep(cloudThreshold, cloudThreshold + 0.28, w1 * 0.52 + w2 * 0.32 + w3 * 0.16);
               float cloudMask = cloudShape * smoothstep(0.05, 0.2, h) * (1.0 - smoothstep(0.28, 0.84, h));
-              vec3 cloudCol = mix(uCloudColor, uCloudHighlight, pow(sunDot, 3.0) * 0.85 * uSunOpacity);
-              col = mix(col, cloudCol, cloudMask * mix(0.55, 0.38, uSunOpacity));
+              vec3 cloudCol = mix(uCloudColor, uCloudHighlight, pow(sunDot, 3.8) * 0.78 * uSunOpacity);
+              col = mix(col, cloudCol, cloudMask * mix(0.52, 0.34, uSunOpacity));
 
               gl_FragColor = vec4(col, 1.0);
+              #include <tonemapping_fragment>
+              #include <colorspace_fragment>
             }
           `}
         />
