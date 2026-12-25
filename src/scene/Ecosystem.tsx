@@ -103,7 +103,7 @@ function ButterflyActor({
     if (!grp) return;
     const g = computeGardenGrowth(growthRef.current);
     const vis = g.butterflyActivity;
-    if (vis <= 0.02) {
+    if (vis <= 0.005) {
       grp.visible = false;
       return;
     }
@@ -244,7 +244,7 @@ function BeeActor({
     const grp = grpRef.current;
     if (!grp) return;
     const g = computeGardenGrowth(growthRef.current);
-    if (g.beeActivity <= 0.02) {
+    if (g.beeActivity <= 0.005) {
       grp.visible = false;
       return;
     }
@@ -354,7 +354,7 @@ function DragonflyActor({
     const grp = grpRef.current;
     if (!grp) return;
     const g = computeGardenGrowth(growthRef.current);
-    if (g.dragonflyActivity <= 0.04) {
+    if (g.dragonflyActivity <= 0.005) {
       grp.visible = false;
       return;
     }
@@ -411,9 +411,9 @@ function PerchedBirds({
 
   useFrame(({ clock }) => {
     const g = computeGardenGrowth(growthRef.current);
-    const vis = g.birdActivity > 0.08;
+    const vis = g.birdActivity > 0.005;
     const t = clock.getElapsedTime();
-    const scale = vis ? Math.min(1, g.birdActivity * 1.35) : 0.001;
+    const scale = vis ? Math.min(1, g.birdActivity * 1.15) : 0.001;
 
     if (b1Ref.current) {
       b1Ref.current.visible = vis;
@@ -755,16 +755,18 @@ export function Ecosystem({
     }
 
     if (petalsRef.current) {
-      const act = 0.08 + m.particleActivity * 1.02;
-      petalsRef.current.visible = m.particleActivity > 0.1;
+      const petalVis = isBreakMode ? 0.65 : g.fallingPetals;
+      petalsRef.current.visible = petalVis > 0.005;
       if (petalsRef.current.visible) {
+        const act = 0.25 + petalVis * 0.85;
         for (let idx = 0; idx < petalSeeds.length; idx++) {
           const pt = petalSeeds[idx];
+          const localAppear = Math.min(1, Math.max(0, (petalVis - (idx / petalSeeds.length) * 0.45) / 0.55));
           const fall = (((pt.yOff - t * pt.speed * (reducedMotion ? 0.35 : 1)) % 5.2) + 5.2) % 5.2;
           const swayX = Math.sin(t * 0.9 + pt.phase) * 0.5;
           _dummy.position.set(pt.x + swayX, fall + 0.1, pt.z + Math.cos(t * 0.7 + pt.phase) * 0.32);
           _dummy.rotation.set(t * 0.9 + pt.phase, t * 0.6, Math.sin(t + pt.phase) * 0.8);
-          _dummy.scale.setScalar(0.078 * act);
+          _dummy.scale.setScalar(Math.max(0.0001, 0.078 * act * localAppear));
           _dummy.updateMatrix();
           petalsRef.current.setMatrixAt(idx, _dummy.matrix);
         }
@@ -773,10 +775,10 @@ export function Ecosystem({
     }
 
     if (fireflyRef.current && fireflyMatRef.current) {
-      const ff = isBreakMode ? 1.1 : Math.max(g.fireflyActivity, m.fireflyGlow);
+      const ff = isBreakMode ? 1.1 : g.fireflyActivity;
       fireflyMatRef.current.opacity = Math.min(1, ff * 0.94);
-      fireflyRef.current.visible = ff > 0.04;
-      if (ff > 0.04) {
+      fireflyRef.current.visible = ff > 0.005;
+      if (ff > 0.005) {
         for (let idx = 0; idx < fireflySeeds.length; idx++) {
           const f = fireflySeeds[idx];
           const pulse = 0.55 + Math.sin(t * 2.8 + f.phase) * 0.45;

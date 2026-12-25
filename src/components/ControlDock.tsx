@@ -557,7 +557,7 @@ export function ControlDock({
                   onClick={() => onSelectDuration(min)}
                   aria-pressed={active}
                   aria-label={`${min} min`}
-                  className={`min-h-[40px] flex-1 rounded-lg px-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 sm:min-h-[44px] sm:px-2 sm:text-[12px] [@media(max-height:520px)]:min-h-[34px] [@media(max-height:520px)]:px-1 [@media(max-height:520px)]:text-[10.5px] ${
+                  className={`min-h-[44px] flex-1 rounded-lg px-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 sm:px-2 sm:text-[12px] [@media(max-height:520px)]:min-h-[36px] [@media(max-height:520px)]:px-1 [@media(max-height:520px)]:text-[10.5px] ${
                     active
                       ? 'bg-[#FAF9F3] text-[#253328] shadow-xs'
                       : 'text-[var(--surface-ink-muted)] hover:text-[var(--surface-ink)]'
@@ -574,7 +574,7 @@ export function ControlDock({
               aria-expanded={customOpen}
               aria-pressed={customOpen || !isPreset}
               data-testid="custom-duration-btn"
-              className={`min-h-[40px] flex-1 rounded-lg px-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 sm:min-h-[44px] sm:px-2 sm:text-[12px] [@media(max-height:520px)]:min-h-[34px] [@media(max-height:520px)]:px-1.5 [@media(max-height:520px)]:text-[10.5px] ${
+              className={`min-h-[44px] flex-1 rounded-lg px-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 sm:px-2 sm:text-[12px] [@media(max-height:520px)]:min-h-[36px] [@media(max-height:520px)]:px-1.5 [@media(max-height:520px)]:text-[10.5px] ${
                 customOpen || !isPreset
                   ? 'bg-[#FAF9F3] text-[#253328] shadow-xs'
                   : 'text-[var(--surface-ink-muted)] hover:text-[var(--surface-ink)]'
@@ -604,11 +604,11 @@ export function ControlDock({
                     if (customError) setCustomError(null);
                   }}
                   placeholder="Minutes (1–180)"
-                  className="h-9 min-w-0 flex-1 rounded-xl border border-[#D4D0C2] bg-[#FAF9F3] px-3 text-sm text-[#2C3A2E] tabular-nums placeholder:text-[#7E8C80] focus:border-[#5E8160] focus:outline-none"
+                  className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-[#D4D0C2] bg-[#FAF9F3] px-3 text-sm text-[#2C3A2E] tabular-nums placeholder:text-[#7E8C80] focus:border-[#5E8160] focus:outline-none"
                 />
                 <button
                   type="submit"
-                  className="h-9 rounded-xl bg-[#DCEBDD] px-3.5 text-sm font-medium text-[#2C3A2E] transition-colors hover:bg-[#CDE0CE] whitespace-nowrap shrink-0"
+                  className="min-h-[44px] rounded-xl bg-[#DCEBDD] px-4 text-sm font-medium text-[#2C3A2E] transition-colors hover:bg-[#CDE0CE] whitespace-nowrap shrink-0"
                 >
                   Set
                 </button>
@@ -671,7 +671,7 @@ export function ControlDock({
         type="button"
         onClick={onToggleControlsHidden}
         aria-expanded={!controlsHidden}
-        className="pointer-events-auto botanical-surface-subtle mb-2 inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3.5 text-[11px] font-medium text-[var(--surface-ink-muted)] transition-colors hover:bg-[#FAF9F3]/90 hover:text-[var(--surface-ink)]"
+        className="pointer-events-auto botanical-surface-subtle mb-2 inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-4 text-[11.5px] font-medium text-[var(--surface-ink-muted)] transition-colors hover:bg-[#FAF9F3]/90 hover:text-[var(--surface-ink)] [@media(max-height:520px)]:min-h-[36px]"
       >
         {controlsHidden ? (
           <>
@@ -786,7 +786,7 @@ export function ControlDock({
                   type="button"
                   onClick={() => setConfirmResetOpen(false)}
                   data-testid="reset-cancel-btn"
-                  className="min-h-[36px] rounded-lg px-2.5 text-[11.5px] font-medium text-[#4D5E50] transition-colors hover:bg-black/[0.06]"
+                  className="min-h-[44px] rounded-lg px-3 text-[12px] font-medium text-[#4D5E50] transition-colors hover:bg-black/[0.06]"
                 >
                   Keep
                 </button>
@@ -797,7 +797,7 @@ export function ControlDock({
                     onReset();
                   }}
                   data-testid="reset-confirm-btn"
-                  className="min-h-[36px] rounded-lg bg-[#8C4A3E] px-2.5 text-[11.5px] font-medium text-[#FAF9F3] transition-colors hover:bg-[#763D32]"
+                  className="min-h-[44px] rounded-lg bg-[#8C4A3E] px-3 text-[12px] font-medium text-[#FAF9F3] transition-colors hover:bg-[#763D32]"
                 >
                   Reset
                 </button>

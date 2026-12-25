@@ -38,6 +38,13 @@ npm run build
 
 Dev builds include an isolated read-only preview harness (`?preview=1&p=0.5&ui=0&weather=clear&mode=focus&cam=normal&seed=108`) that never writes to `localStorage`, plays audio, or sends notifications.
 
+## Audio
+
+Ambient sound is off by default and downloads zero audio files until you unmute. Playback uses Howler.js with 15 original, non-musical local assets (9 gapless WebM/Opus loops + MP3 fallbacks, 5 sparse accents, and 1 bronze temple bell) stored under `public/audio/`.
+
+- **Origin & License**: Original procedural non-musical renders (`CC0-1.0 / Project original`), reproducible via `node scripts/generate-audio.mjs`.
+- **Stage progression**: Dawn mist air (`0–15%`) → spring trickle & flowing lake (`15–35%`) → living shore reeds (`35–55%`) → canopy breeze & sparse distant birds (`55–75%`) → evening insects & rare bamboo knock (`75–90%`) → dusk settle & single temple bell on live completion (`90–100%`) → moonlit break.
+
 ## Attribution
 
 Created by [Hasham Yasir](https://github.com/HashamYasir/).

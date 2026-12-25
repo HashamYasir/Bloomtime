@@ -4,7 +4,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { QualityTier } from '../utils/detectSoftwareGl';
-import { computeGardenGrowth, computePlantProgress } from '../utils/growthMath';
+import { computeGardenGrowth, computePlantProgress, spatialGrowth } from '../utils/growthMath';
 import {
   ACTIVE_MODEL_PATHS,
   ALL_FLOWER_VARIATION_NAMES,
@@ -12,16 +12,19 @@ import {
   MODEL_PATHS,
   MODEL_TARGET_HEIGHTS,
   TORII_GATE_ALIGN_ROT_Y,
-  computeFootprintTransform,
   computeNormalizedScaleAndOffset,
   computeSpanScaleAndOffset,
   selectFlowerVariation,
   selectSpacedIndices,
 } from './modelPaths';
+import { POND_CENTER } from './layout';
 import type { BambooCulm, GrassInstanceV2, PlantPlacement, RockPlacement } from './terrain';
 import { computeMood } from './mood';
 
-// Preload all 14 actively integrated GLB models once into drei's shared cache
+const _GRASS_COL_A = new THREE.Color('#8BA86B');
+const _GRASS_COL_B = new THREE.Color('#5F804E');
+
+// Preload all 12 actively integrated GLB models once into drei's shared cache
 for (const path of ACTIVE_MODEL_PATHS) {
   useGLTF.preload(path);
 }
@@ -329,85 +332,7 @@ export function useNormalizedStoneLantern() {
   return merged;
 }
 
-interface PondGLBProps {
-  center: [number, number];
-  baseY: number;
-  targetWidth: number;
-  targetDepth: number;
-  targetHeight: number;
-  castShadow: boolean;
-}
 
-/**
- * Integrates `Pond.glb` cleanly beneath the living koi water plane so the
- * procedural ripples, swimming koi fish, lotus pads, and Focus Path Step 3
- * golden lotus ring remain crisp and animated above its sculpted basin.
- */
-export function PondGLB({
-  center,
-  baseY,
-  targetWidth,
-  targetDepth,
-  targetHeight,
-  castShadow,
-}: PondGLBProps) {
-  const gltf = useGLTF(MODEL_PATHS.pond);
-
-  const normalized = useMemo(() => {
-    const cloned = gltf.scene.clone(true);
-    cloned.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(cloned);
-    const fit = computeFootprintTransform(
-      [box.min.x, box.min.y, box.min.z],
-      [box.max.x, box.max.y, box.max.z],
-      targetWidth,
-      targetHeight,
-      targetDepth,
-    );
-
-    const clonedMaterials: THREE.Material[] = [];
-    cloned.traverse((child) => {
-      if (!(child instanceof THREE.Mesh)) return;
-      child.castShadow = false;
-      child.receiveShadow = castShadow;
-      const mats = Array.isArray(child.material) ? child.material : [child.material];
-      const next = mats.map((m) => {
-        if (!(m instanceof THREE.MeshStandardMaterial)) return m;
-        const mat = m.clone();
-        clonedMaterials.push(mat);
-        mat.metalness = 0;
-        mat.roughness = 0.86;
-        if (mat.map) {
-          mat.map.colorSpace = THREE.SRGBColorSpace;
-          mat.color.set('#FFFFFF');
-        }
-        return mat;
-      });
-      child.material = Array.isArray(child.material) ? next : next[0];
-    });
-
-    return { object: cloned, scale: fit.scale, offset: fit.offset, clonedMaterials };
-  }, [gltf.scene, targetWidth, targetDepth, targetHeight, castShadow]);
-
-  useEffect(() => {
-    return () => {
-      normalized.clonedMaterials.forEach((m) => m.dispose());
-    };
-  }, [normalized]);
-
-  return (
-    <group
-      name="japanese-pond-glb"
-      position={[center[0], baseY - 0.08, center[1]]}
-    >
-      <primitive
-        object={normalized.object}
-        scale={normalized.scale}
-        position={normalized.offset}
-      />
-    </group>
-  );
-}
 
 interface ExtractedFlowerVariation {
   name: FlowerVariationName;
@@ -905,55 +830,7 @@ export function InstancedStonePathwayGLB({
   );
 }
 
-/**
- * `Bridge.glb` — arched wooden footbridge spanning the main stream at BRIDGE_ANCHOR.
- */
-export function BridgeGLB({
-  position,
-  rotY,
-  castShadow,
-}: {
-  position: [number, number, number];
-  rotY: number;
-  castShadow: boolean;
-}) {
-  const gltf = useGLTF(MODEL_PATHS.bridge);
 
-  const asset = useMemo(() => {
-    const extracted = extractNormalizedSingleMesh(gltf.scene, 'span', MODEL_TARGET_HEIGHTS.bridgeSpan, {
-      roughness: 0.84,
-    });
-    if (extracted) {
-      // Warm weathered cedar tint matching village timberwork
-      extracted.material.color.set('#8E5A38');
-    }
-    return extracted;
-  }, [gltf.scene]);
-
-  useEffect(() => {
-    return () => {
-      asset?.geometry.dispose();
-      asset?.material.dispose();
-    };
-  }, [asset]);
-
-  if (!asset) return null;
-
-  return (
-    <group
-      name="arched-bridge-glb"
-      position={[position[0], position[1] - 0.06, position[2]]}
-      rotation={[0, rotY, 0]}
-    >
-      <mesh
-        geometry={asset.geometry}
-        material={asset.material}
-        castShadow={castShadow}
-        receiveShadow={castShadow}
-      />
-    </group>
-  );
-}
 
 /**
  * `Pragoda.glb` (exact filename spelling) — merges 285 raw sub-meshes down into
@@ -1273,9 +1150,9 @@ export function ToriiGateGLB({
 }
 
 /**
- * `grass_opt.glb` — lightweight blade-subsampled clumps (368 tris, 2 draw calls)
- * instanced cleanly around water margins, rocks, path edges & roots with gentle
- * wind sway and mood-synced grass tinting.
+ * `grass.glb` — instanced clumps around water margins, rocks, path edges & roots
+ * with modest instance caps (8,540 tris/source), spatial outward growth, and
+ * gentle wind sway.
  */
 export function InstancedGrassClumpsGLB({
   grass,
@@ -1334,22 +1211,22 @@ export function InstancedGrassClumpsGLB({
   }, [parts]);
 
   const clumps = useMemo(() => {
-    const cap = quality === 'low' ? 28 : quality === 'medium' ? 56 : 84;
-    return selectSpacedIndices(grass, 0.72, cap);
+    const cap = quality === 'low' ? 10 : quality === 'medium' ? 20 : 32;
+    return selectSpacedIndices(grass, 0.95, cap);
   }, [grass, quality]);
 
   useFrame(({ clock }) => {
     if (clumps.length === 0) return;
     const t = clock.getElapsedTime();
-    const gState = computeGardenGrowth(growthRef.current);
-    const m = computeMood(growthRef.current);
+    const p = growthRef.current;
+    const m = computeMood(p);
 
     if (matARef.current) {
-      _colorTmp.set(m.grassTint).multiply(new THREE.Color('#8BA86B'));
+      _colorTmp.set(m.grassTint).multiply(_GRASS_COL_A);
       matARef.current.color.copy(_colorTmp);
     }
     if (matBRef.current) {
-      _colorTmp.set(m.grassTint).multiply(new THREE.Color('#5F804E'));
+      _colorTmp.set(m.grassTint).multiply(_GRASS_COL_B);
       matBRef.current.color.copy(_colorTmp);
     }
 
@@ -1357,12 +1234,10 @@ export function InstancedGrassClumpsGLB({
     const mB = meshBRef.current;
     for (let i = 0; i < clumps.length; i++) {
       const b = clumps[i];
-      const local = THREE.MathUtils.clamp(
-        (gState.grassGrowth - b.delay * 0.45) / (1 - b.delay * 0.45),
-        0.16,
-        1.05,
-      );
-      const sway = Math.sin(t * 1.15 + b.phase + b.x * 0.5) * (0.025 + local * 0.035);
+      // Expand organically outward from lake spring across 12–78%
+      const local =
+        0.12 + 0.92 * spatialGrowth(p, b.x, b.z, POND_CENTER[0], POND_CENTER[1], 0.12, 0.78, 12.0, i + 1);
+      const sway = Math.sin(t * 1.15 + b.phase + b.x * 0.5) * (0.022 + local * 0.032);
       _dummy.position.set(b.x, b.y - 0.025, b.z);
       _dummy.rotation.set(b.tiltX * 0.4 + sway, b.rotY, sway * 0.4);
       _dummy.scale.set(b.scaleXZ * 0.82, b.scaleY * local * 0.92, b.scaleXZ * 0.82);

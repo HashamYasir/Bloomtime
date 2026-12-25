@@ -98,3 +98,19 @@ test('pagoda roof tip projects inside top frame margin on desktop and portrait p
     assert.ok(Math.abs(ndcX) < 0.92, `pagoda tip ndcX out of bounds on ${w}x${h}: ${ndcX.toFixed(3)}`);
   }
 });
+
+test('basin fills deeper winding channel before upper banks and clears bridge center', async () => {
+  const { POND_CENTER, POND_MAX_SURFACE_Y, basinBedElevation, computeWaterSurfaceY, groundHeightAt } = await import('./terrain.ts');
+  const { start, end } = getBridgeEndpoints();
+  const deepPocketY = basinBedElevation(POND_CENTER[0] - 1.55, POND_CENTER[1] - 0.18);
+  const upperBankY = basinBedElevation(POND_CENTER[0], POND_CENTER[1] + 1.38);
+  const dryY = computeWaterSurfaceY(0);
+  const earlyY = computeWaterSurfaceY(0.18);
+  const fullY = computeWaterSurfaceY(1);
+  assert.ok(dryY < deepPocketY, `dry water plane (${dryY.toFixed(3)}) must lie below deepest pocket (${deepPocketY.toFixed(3)})`);
+  assert.ok(earlyY > deepPocketY && earlyY < upperBankY, `early water (${earlyY.toFixed(3)}) should flood channel (${deepPocketY.toFixed(3)}) before upper bank (${upperBankY.toFixed(3)})`);
+  assert.ok(fullY < upperBankY + 0.12, 'full water stays contained inside basin banks');
+  const deckEndY = Math.max(groundHeightAt(start[0], start[1]), groundHeightAt(end[0], end[1]), POND_MAX_SURFACE_Y + 0.14) + 0.04;
+  const centerUnderside = deckEndY + 0.72 - 0.13;
+  assert.ok(centerUnderside - POND_MAX_SURFACE_Y > 0.5, `bridge underside clearance too small: ${(centerUnderside - POND_MAX_SURFACE_Y).toFixed(3)}m`);
+});

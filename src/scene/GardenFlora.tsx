@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { QualityTier } from '../utils/detectSoftwareGl';
 import { JAPANESE_THEME } from '../utils/japaneseTheme';
-import { computeGardenGrowth, computePlantProgress } from '../utils/growthMath';
+import { computeGardenGrowth, computePlantProgress, spatialGrowth, staggeredGrowth } from '../utils/growthMath';
 import {
   createFernFrondGeometry,
   createFoliageCardClusterGeometry,
@@ -271,6 +271,7 @@ function JapaneseTree({
   quality: QualityTier;
 }) {
   const canopyRef = useRef<THREE.Group>(null);
+  const clusterRefs = useRef<(THREE.Mesh | null)[]>([]);
   const blueprint = useMemo(() => getTreeBlueprint(data.species), [data.species]);
 
   const branchGeos = useMemo(() => {
@@ -288,13 +289,22 @@ function JapaneseTree({
   }, [branchGeos]);
 
   useFrame(({ clock }) => {
-    const g = computeGardenGrowth(growthRef.current);
+    const p = growthRef.current;
     const t = clock.getElapsedTime();
     if (canopyRef.current) {
-      const s = (data.species === 'pine' ? 0.78 : 0.62) + g.treeBloom * (data.species === 'pine' ? 0.24 : 0.42);
-      canopyRef.current.scale.set(s, s, s);
       canopyRef.current.rotation.z = Math.sin(t * 0.6 + data.x * 0.7) * 0.018;
     }
+    const startW = data.species === 'pine' ? 0.22 : 0.30;
+    const endW = data.species === 'pine' ? 0.65 : 0.78;
+    const minS = data.species === 'pine' ? 0.56 : 0.24;
+    clusterRefs.current.forEach((mesh, idx) => {
+      if (!mesh) return;
+      const cl = blueprint.clusters[idx];
+      if (!cl) return;
+      const wave = staggeredGrowth(p, idx * 17 + data.x * 11, startW, endW, 0.58);
+      const s = minS + wave * (1 - minS);
+      mesh.scale.set(cl.scale[0] * s, cl.scale[1] * s, cl.scale[2] * s);
+    });
   });
 
   const barkMap = data.species === 'pine' ? textures.barkPineMap : textures.barkSakuraMap;
@@ -332,6 +342,9 @@ function JapaneseTree({
         {clustersToShow.map((cl, idx) => (
           <mesh
             key={idx}
+            ref={(el) => {
+              clusterRefs.current[idx] = el;
+            }}
             geometry={clusterGeo}
             position={cl.pos}
             rotation={cl.rot}
@@ -905,8 +918,8 @@ export function GardenFlora({
 
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
-    const gState = computeGardenGrowth(growthRef.current);
-    const m = computeMood(growthRef.current);
+    const p = growthRef.current;
+    const m = computeMood(p);
 
     if (grassMatRef.current) {
       grassMatRef.current.color.set(m.grassTint);
@@ -916,15 +929,23 @@ export function GardenFlora({
       const list = layout.grass;
       for (let i = 0; i < list.length; i++) {
         const b = list[i];
-        const local = THREE.MathUtils.clamp(
-          (gState.grassGrowth - b.delay * 0.42) / (1 - b.delay * 0.42),
-          0.18,
-          1.08,
+        // Pioneer shoots near spring emerge 2-30%; density fills smoothly outward 12-78%
+        const wave = spatialGrowth(
+          p,
+          b.x,
+          b.z,
+          POND_CENTER[0],
+          POND_CENTER[1],
+          0.02,
+          0.78,
+          12.5,
+          i + 1,
         );
-        const sway = Math.sin(t * 1.4 + b.phase + b.x * 0.55) * (0.04 + local * 0.055);
+        const local = 0.08 + wave * 0.98;
+        const sway = Math.sin(t * 1.4 + b.phase + b.x * 0.55) * (0.03 + local * 0.055);
         _dummy.position.set(b.x, b.y - 0.02, b.z);
         _dummy.rotation.set(b.tiltX + sway, b.rotY, sway * 0.45);
-        _dummy.scale.set(b.scaleXZ, b.scaleY * local, b.scaleXZ);
+        _dummy.scale.set(b.scaleXZ * (0.65 + wave * 0.35), b.scaleY * local, b.scaleXZ * (0.65 + wave * 0.35));
         _dummy.updateMatrix();
         grassRef.current.setMatrixAt(i, _dummy.matrix);
       }
@@ -935,10 +956,16 @@ export function GardenFlora({
       const fls = layout.florets;
       for (let i = 0; i < fls.length; i++) {
         const f = fls[i];
-        const vis = THREE.MathUtils.clamp(
-          (gState.groundFlorets - f.delay * 0.55) / (1 - f.delay * 0.55),
-          0,
-          1,
+        const vis = spatialGrowth(
+          p,
+          f.x,
+          f.z,
+          POND_CENTER[0],
+          POND_CENTER[1],
+          0.26,
+          0.88,
+          11.0,
+          i + 41,
         );
         const s = Math.max(0.0001, vis * f.scale);
         _dummy.position.set(f.x, f.y + Math.sin(t * 1.5 + f.phase) * 0.008, f.z);

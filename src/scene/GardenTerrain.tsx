@@ -12,6 +12,7 @@ import {
   POND_RX,
   POND_RZ,
   STEPPING_STONES,
+  computeWaterSurfaceY,
   groundHeightAt,
 } from './terrain';
 import { HERO_TREE_ANCHORS } from './layout';
@@ -41,9 +42,15 @@ export function GardenTerrain({
 }: GardenTerrainProps) {
   const terrainMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const stoneRingRefs = useRef<(THREE.Mesh | null)[]>([]);
-  const dryColor = useMemo(() => new THREE.Color(JAPANESE_THEME.groundDry), []);
-  const lushColor = useMemo(() => new THREE.Color('#FFFFFF'), []);
-  const tmpColor = useMemo(() => new THREE.Color(), []);
+  const shaderUniformsRef = useRef<{
+    uMossSpread: { value: number };
+    uWaterY: { value: number };
+    uWetness: { value: number };
+  }>({
+    uMossSpread: { value: 0 },
+    uWaterY: { value: computeWaterSurfaceY(0) },
+    uWetness: { value: 0 },
+  });
   const castShadow = quality !== 'low';
 
   const geos = useMemo(() => {
@@ -139,11 +146,66 @@ export function GardenTerrain({
 
   const hasStep1Reward = completedSteps >= 1;
 
+  const handleTerrainBeforeCompile = useMemo(
+    () => (shader: THREE.WebGLProgramParametersWithUniforms) => {
+      shader.uniforms.uMossSpread = shaderUniformsRef.current.uMossSpread;
+      shader.uniforms.uWaterY = shaderUniformsRef.current.uWaterY;
+      shader.uniforms.uWetness = shaderUniformsRef.current.uWetness;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           varying vec3 vTerrainWorldPos;`,
+        )
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+           vTerrainWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           uniform float uMossSpread;
+           uniform float uWaterY;
+           uniform float uWetness;
+           varying vec3 vTerrainWorldPos;`,
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+           {
+             vec2 relB = (vTerrainWorldPos.xz - vec2(${POND_CENTER[0].toFixed(2)}, ${POND_CENTER[1].toFixed(2)}));
+             float distSpring = length(relB * vec2(0.85, 1.08));
+             float noiseW = sin(vTerrainWorldPos.x * 0.55 + vTerrainWorldPos.z * 0.42) * 0.9 + cos(vTerrainWorldPos.x * 1.15 - vTerrainWorldPos.z * 0.95) * 0.45;
+             float mossFront = mix(1.0, 26.0, uMossSpread);
+             float mossMask = 1.0 - smoothstep(mossFront - 2.6, mossFront + 2.6, distSpring + noiseW);
+             // At dawn ground reads muted dry olive-grey; moss washes outward into fresh emerald
+             vec3 dryShift = diffuseColor.rgb * vec3(1.06, 0.96, 0.88);
+             vec3 lushShift = diffuseColor.rgb * vec3(0.86, 1.06, 0.84);
+             diffuseColor.rgb = mix(dryShift, lushShift, mossMask * smoothstep(0.0, 0.4, uMossSpread));
+
+             // Darken soil physically around & beneath rising water edge
+             float basinMask = 1.0 - smoothstep(1.05, 1.55, length(vec2(relB.x / ${POND_RX.toFixed(2)}, relB.y / ${POND_RZ.toFixed(2)})));
+             float aboveW = vTerrainWorldPos.y - uWaterY;
+             float wetMask = (1.0 - smoothstep(-0.04, 0.22, aboveW)) * basinMask * uWetness;
+             diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.50, 0.54, 0.52), wetMask * 0.72);
+           }`,
+        );
+    },
+    [],
+  );
+
   useFrame(({ clock }) => {
-    const m = computeMood(growthRef.current);
+    const p = growthRef.current;
+    const m = computeMood(p);
+    const g = computeGardenGrowth(p);
     if (terrainMatRef.current) {
       terrainMatRef.current.color.set(m.terrainTint);
     }
+    shaderUniformsRef.current.uMossSpread.value = g.terrainLushness;
+    shaderUniformsRef.current.uWaterY.value = computeWaterSurfaceY(g.pondFill);
+    shaderUniformsRef.current.uWetness.value = g.shoreWetness;
 
     const t = clock.getElapsedTime();
     stoneRingRefs.current.forEach((mesh, idx) => {
@@ -158,7 +220,7 @@ export function GardenTerrain({
 
   return (
     <group name="japanese-valley-terrain">
-      {/* Continuous rolling terrain transforming dry earth → lush moss */}
+      {/* Continuous rolling terrain transforming dry earth → spatially spreading lush moss */}
       <mesh geometry={geos.ground} receiveShadow={castShadow} castShadow={false}>
         <meshStandardMaterial
           ref={terrainMatRef}
@@ -169,6 +231,8 @@ export function GardenTerrain({
           vertexColors
           roughness={0.94}
           metalness={0}
+          onBeforeCompile={handleTerrainBeforeCompile}
+          customProgramCacheKey={() => 'bloomtime-terrain-moss-wet-v1'}
         />
       </mesh>
 

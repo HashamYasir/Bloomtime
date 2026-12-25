@@ -5,10 +5,8 @@ import { JAPANESE_THEME } from '../utils/japaneseTheme';
 import { computeGardenGrowth } from '../utils/growthMath';
 import { createCurvedKasagiGeometry, createCurvedRoofGeometry, createFoliageCardClusterGeometry } from './geometries';
 import {
-  BRIDGE_ANCHOR,
   LANTERN_SPOTS,
   PAGODA_ANCHOR,
-  POND_CENTER,
   TORII_ANCHOR,
   VILLAGE_HOUSES,
   WISTERIA_ANCHOR,
@@ -16,13 +14,12 @@ import {
 } from './terrain';
 import { GardenTextureSet } from './textures';
 import {
-  BridgeGLB,
   ModelErrorBoundary,
   PragodaGLB,
   ToriiGateGLB,
   useNormalizedStoneLantern,
 } from './ModelRegistry';
-import { getBridgeEndpoints } from './layout';
+import { TaikoBridge } from './TaikoBridge';
 import { LIGHTING_CONFIG } from './lightingConfig';
 import { computeBreakMood, computeMood } from './mood';
 
@@ -47,11 +44,15 @@ function createLanternGlowTexture(): THREE.CanvasTexture {
 function GlbStoneLanterns({
   lanternMatsRef,
   lanternHalosRef,
+  lanternSpriteMatsRef,
+  lanternPoolMatsRef,
   lanternsLitByTask,
   castShadow,
 }: {
   lanternMatsRef: React.MutableRefObject<(THREE.MeshStandardMaterial | null)[]>;
-  lanternHalosRef: React.MutableRefObject<(THREE.Mesh | null)[]>;
+  lanternHalosRef: React.MutableRefObject<(THREE.Object3D | null)[]>;
+  lanternSpriteMatsRef: React.MutableRefObject<(THREE.SpriteMaterial | null)[]>;
+  lanternPoolMatsRef: React.MutableRefObject<(THREE.MeshBasicMaterial | null)[]>;
   lanternsLitByTask: boolean;
   glowCol: string;
   castShadow: boolean;
@@ -104,17 +105,20 @@ function GlbStoneLanterns({
             )}
             <group
               ref={(el) => {
-                lanternHalosRef.current[idx] = el as unknown as THREE.Mesh;
+                lanternHalosRef.current[idx] = el;
               }}
               visible={false}
             >
               {/* Soft feathered amber firebox halo billboard */}
               <sprite position={[0, 0.58, 0]} scale={[1.05, 1.05, 1]}>
                 <spriteMaterial
+                  ref={(el) => {
+                    lanternSpriteMatsRef.current[idx] = el;
+                  }}
                   map={glowTex}
                   color={l.isReward && lanternsLitByTask ? '#FFD870' : '#FFB856'}
                   transparent
-                  opacity={l.isReward && lanternsLitByTask ? 0.95 : 0.72}
+                  opacity={0}
                   blending={THREE.AdditiveBlending}
                   depthWrite={false}
                 />
@@ -123,10 +127,13 @@ function GlbStoneLanterns({
               <mesh position={[0, 0.058, 0]} rotation={[-Math.PI / 2, 0, 0]}>
                 <planeGeometry args={[1.9, 1.9]} />
                 <meshBasicMaterial
+                  ref={(el) => {
+                    lanternPoolMatsRef.current[idx] = el;
+                  }}
                   map={glowTex}
                   color="#FFA83E"
                   transparent
-                  opacity={l.isReward && lanternsLitByTask ? 0.65 : 0.42}
+                  opacity={0}
                   blending={THREE.AdditiveBlending}
                   depthWrite={false}
                 />
@@ -219,7 +226,11 @@ export function JapaneseVillage({
 }: JapaneseVillageProps) {
   const windowMatsRef = useRef<(THREE.MeshStandardMaterial | null)[]>([]);
   const lanternMatsRef = useRef<(THREE.MeshStandardMaterial | null)[]>([]);
-  const lanternHalosRef = useRef<(THREE.Mesh | null)[]>([]);
+  const lanternHalosRef = useRef<(THREE.Object3D | null)[]>([]);
+  const lanternSpriteMatsRef = useRef<(THREE.SpriteMaterial | null)[]>([]);
+  const lanternPoolMatsRef = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
+  const pagodaGroupRef = useRef<THREE.Group>(null);
+  const villageGroupRef = useRef<THREE.Group>(null);
   const wisteriaRef = useRef<THREE.Group>(null);
   const steamRefs = useRef<(THREE.Mesh | null)[]>([]);
 
@@ -242,13 +253,6 @@ export function JapaneseVillage({
 
   const pagodaY = useMemo(() => groundHeightAt(PAGODA_ANCHOR.x, PAGODA_ANCHOR.z), []);
   const toriiY = useMemo(() => groundHeightAt(TORII_ANCHOR.x, TORII_ANCHOR.z), []);
-  const bridgeY = useMemo(() => {
-    const { start, end } = getBridgeEndpoints();
-    const startY = groundHeightAt(start[0], start[1]);
-    const endY = groundHeightAt(end[0], end[1]);
-    const pondBase = groundHeightAt(POND_CENTER[0], POND_CENTER[1]);
-    return Math.max(startY, endY, pondBase + 0.34) + 0.04;
-  }, []);
   const wisteriaY = useMemo(() => groundHeightAt(WISTERIA_ANCHOR.x, WISTERIA_ANCHOR.z), []);
   const lanternsLitByTask = completedSteps >= 2;
   const glowCol = JAPANESE_THEME.lanternGlow;
@@ -258,37 +262,59 @@ export function JapaneseVillage({
     const g = computeGardenGrowth(growthRef.current);
     const m = isBreakMode ? computeBreakMood() : computeMood(growthRef.current);
 
+    // Subtle independent grounded settles for village (55-86%) and pagoda (58-88%)
+    if (pagodaGroupRef.current) {
+      const s = isBreakMode ? 1 : g.pagodaSettle;
+      pagodaGroupRef.current.position.y = -(1 - s) * 0.06;
+    }
+    if (villageGroupRef.current) {
+      const s = isBreakMode ? 1 : g.villageSettle;
+      villageGroupRef.current.position.y = -(1 - s) * 0.04;
+    }
+
+    // Warm shoji windows illuminate gracefully across 72-97% (or full moonlight break)
+    const winLevel = isBreakMode ? 1 : g.windowLight * 0.85 + m.windowGlow * 0.15;
     windowMatsRef.current.forEach((mat) => {
       if (!mat) return;
-      mat.emissiveIntensity = THREE.MathUtils.lerp(0.04, 1.65, m.windowGlow);
+      mat.emissiveIntensity = THREE.MathUtils.lerp(0.03, 1.72, winLevel);
     });
 
+    // Continuous overlapping per-lantern glow (no binary integer pops!)
     lanternMatsRef.current.forEach((mat, i) => {
       if (!mat) return;
       const isReward = LANTERN_SPOTS[i]?.isReward;
-      const isLitByMood = i < m.lanternLitCount;
+      const level = isBreakMode ? 1 : m.lanternLevels[i] ?? 0;
       const boost = isReward && lanternsLitByTask ? LIGHTING_CONFIG.emissive.lanternStep2Boost : 0;
-      const flicker = isLitByMood || boost > 0 ? Math.sin(t * 3.1 + i * 1.7) * 0.08 : 0;
-      const moodBase = isLitByMood ? 0.35 + m.lanternGlow * 1.35 : m.lanternGlow * 0.12;
+      const flicker = level > 0.05 || boost > 0 ? Math.sin(t * 3.1 + i * 1.7) * 0.07 * Math.max(level, boost > 0 ? 0.6 : 0) : 0;
+      const moodBase = level * (0.35 + m.lanternGlow * 1.35);
       mat.emissiveIntensity = Math.max(0.0, moodBase + boost + flicker);
     });
 
-    lanternHalosRef.current.forEach((mesh, i) => {
-      if (!mesh) return;
+    lanternHalosRef.current.forEach((obj, i) => {
+      if (!obj) return;
       const isReward = LANTERN_SPOTS[i]?.isReward;
-      const isLitByMood = i < m.lanternLitCount;
-      const visible = (isReward && lanternsLitByTask) || isLitByMood;
-      mesh.visible = visible;
+      const level = isBreakMode ? 1 : m.lanternLevels[i] ?? 0;
+      const effectiveLevel = isReward && lanternsLitByTask ? Math.max(level, 0.9) : level;
+      const visible = effectiveLevel > 0.015;
+      obj.visible = visible;
       if (visible) {
         const s =
-          (isReward && lanternsLitByTask ? 1.55 : 0.72 + m.lanternGlow * 0.48) *
-          (0.94 + Math.sin(t * 2.4 + i) * 0.08);
-        mesh.scale.setScalar(s);
+          (isReward && lanternsLitByTask ? 1.48 : 0.65 + effectiveLevel * 0.56) *
+          (0.95 + Math.sin(t * 2.4 + i) * 0.06);
+        obj.scale.setScalar(s);
+      }
+      const spMat = lanternSpriteMatsRef.current[i];
+      if (spMat) {
+        spMat.opacity = effectiveLevel * (isReward && lanternsLitByTask ? 0.92 : 0.72);
+      }
+      const poolMat = lanternPoolMatsRef.current[i];
+      if (poolMat) {
+        poolMat.opacity = effectiveLevel * (isReward && lanternsLitByTask ? 0.62 : 0.4);
       }
     });
 
     if (wisteriaRef.current) {
-      const bloom = Math.max(0.18, g.treeBloom);
+      const bloom = Math.max(0.22, g.treeBloom);
       wisteriaRef.current.scale.set(1, bloom, 1);
       wisteriaRef.current.rotation.z = Math.sin(t * 0.9) * 0.025;
     }
@@ -422,16 +448,18 @@ export function JapaneseVillage({
           </group>
         );
         return (
-          <ModelErrorBoundary fallback={proceduralPagoda}>
-            <Suspense fallback={proceduralPagoda}>
-              <PragodaGLB
-                position={[PAGODA_ANCHOR.x, pagodaY, PAGODA_ANCHOR.z]}
-                rotY={PAGODA_ANCHOR.rotY}
-                scale={PAGODA_ANCHOR.scale}
-                castShadow={castShadow}
-              />
-            </Suspense>
-          </ModelErrorBoundary>
+          <group ref={pagodaGroupRef}>
+            <ModelErrorBoundary fallback={proceduralPagoda}>
+              <Suspense fallback={proceduralPagoda}>
+                <PragodaGLB
+                  position={[PAGODA_ANCHOR.x, pagodaY, PAGODA_ANCHOR.z]}
+                  rotY={PAGODA_ANCHOR.rotY}
+                  scale={PAGODA_ANCHOR.scale}
+                  castShadow={castShadow}
+                />
+              </Suspense>
+            </ModelErrorBoundary>
+          </group>
         );
       })()}
 
@@ -488,77 +516,16 @@ export function JapaneseVillage({
         );
       })()}
 
-      {/* 3. Arched Japanese Bridge (Bridge.glb + procedural fallback) */}
-      {(() => {
-        const proceduralBridge = (
-          <group
-            name="arched-bridge"
-            position={[BRIDGE_ANCHOR.x, bridgeY + 0.02, BRIDGE_ANCHOR.z]}
-            rotation={[0, BRIDGE_ANCHOR.rotY, 0]}
-          >
-            {[-1.18, 1.18].map((ax, i) => (
-              <mesh key={`ab-${i}`} position={[ax, 0.04, 0]} receiveShadow={castShadow}>
-                <boxGeometry args={[0.32, 0.2, 1.05]} />
-                <meshStandardMaterial map={textures.stoneMap} color="#9C9A8E" roughness={0.92} />
-              </mesh>
-            ))}
-            {[-0.86, -0.43, 0, 0.43, 0.86].map((bx, i) => {
-              const archY = Math.cos((bx / 1.15) * (Math.PI * 0.46)) * 0.36;
-              const tilt = -Math.sin((bx / 1.15) * (Math.PI * 0.46)) * 0.38;
-              return (
-                <group key={`bd-${i}`} position={[bx, archY, 0]} rotation={[0, 0, tilt]}>
-                  <mesh castShadow={castShadow} receiveShadow={castShadow}>
-                    <boxGeometry args={[0.48, 0.09, 0.88]} />
-                    <meshStandardMaterial
-                      map={textures.woodMap}
-                      bumpMap={textures.woodBump}
-                      bumpScale={0.025}
-                      color="#9C7552"
-                      roughness={0.82}
-                    />
-                  </mesh>
-                  {[-0.41, 0.41].map((rz, j) => (
-                    <group key={j} position={[0, 0.22, rz]}>
-                      <mesh position={[0, -0.02, 0]} castShadow={castShadow}>
-                        <boxGeometry args={[0.062, 0.42, 0.062]} />
-                        <meshStandardMaterial color="#B94132" roughness={0.66} />
-                      </mesh>
-                      <mesh position={[0, 0.02, 0]}>
-                        <boxGeometry args={[0.52, 0.04, 0.045]} />
-                        <meshStandardMaterial color="#A83A2C" roughness={0.68} />
-                      </mesh>
-                      <mesh position={[0, 0.19, 0]} castShadow={castShadow}>
-                        <boxGeometry args={[0.54, 0.068, 0.078]} />
-                        <meshStandardMaterial color="#C64B3B" roughness={0.64} />
-                      </mesh>
-                      {(i === 0 || i === 2 || i === 4) && (
-                        <mesh position={[0, 0.26, 0]}>
-                          <sphereGeometry args={[i === 2 ? 0.052 : 0.042, 8, 6]} />
-                          <meshStandardMaterial color="#D4B064" metalness={0.58} roughness={0.32} />
-                        </mesh>
-                      )}
-                    </group>
-                  ))}
-                </group>
-              );
-            })}
-          </group>
-        );
-        return (
-          <ModelErrorBoundary fallback={proceduralBridge}>
-            <Suspense fallback={proceduralBridge}>
-              <BridgeGLB
-                position={[BRIDGE_ANCHOR.x, bridgeY, BRIDGE_ANCHOR.z]}
-                rotY={BRIDGE_ANCHOR.rotY}
-                castShadow={castShadow}
-              />
-            </Suspense>
-          </ModelErrorBoundary>
-        );
-      })()}
+      {/* 3. Custom Procedural Japanese Taiko-bashi Arched Bridge */}
+      <TaikoBridge
+        textures={textures}
+        growthRef={growthRef}
+        castShadow={castShadow}
+        isBreakMode={isBreakMode}
+      />
 
-      {/* 4. Traditional village houses: House_2 (inn), House_1 (east-cottage, west-home), tea-shop (procedural noren/steam) & tucked pavilion */}
-      <group name="village-houses">
+      {/* 4. Traditional village houses: tea-shop (noren/steam) & west cottage */}
+      <group ref={villageGroupRef} name="village-houses">
         {VILLAGE_HOUSES.map((house, idx) => {
           const hy = groundHeightAt(house.x, house.z);
           const proceduralHouse = (
@@ -857,6 +824,8 @@ export function JapaneseVillage({
               <GlbStoneLanterns
                 lanternMatsRef={lanternMatsRef}
                 lanternHalosRef={lanternHalosRef}
+                lanternSpriteMatsRef={lanternSpriteMatsRef}
+                lanternPoolMatsRef={lanternPoolMatsRef}
                 lanternsLitByTask={lanternsLitByTask}
                 glowCol={glowCol}
                 castShadow={castShadow}

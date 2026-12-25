@@ -109,9 +109,6 @@ export function App() {
       }
 
       if (mode === 'focus') {
-        if (!muted && !DEV_PREVIEW_CONFIG) {
-          bloomAudio.playInteractionChime('complete');
-        }
         setFinaleActive(true);
         const delayMs = reducedMotion ? 1200 : 10000;
         const id = window.setTimeout(() => setFinaleActive(false), delayMs);
@@ -122,7 +119,7 @@ export function App() {
       setFinaleActive(false);
     }
     return undefined;
-  }, [status, mode, reducedMotion, notificationsEnabled, muted]);
+  }, [status, mode, reducedMotion, notificationsEnabled]);
 
   useEffect(() => {
     document.body.dataset.state = status;
@@ -132,6 +129,17 @@ export function App() {
     document.body.dataset.stepsDone = String(completedSteps);
     document.body.dataset.qualityMode = qualityMode;
   }, [status, mode, weather, gardenProgress, completedSteps, qualityMode]);
+
+  // Keep Howler soundscape aligned with the live garden's normalized state (no-op while muted)
+  useEffect(() => {
+    bloomAudio.syncState({
+      progress: gardenProgress,
+      mode,
+      status,
+      weather,
+      durationMinutes,
+    });
+  }, [gardenProgress, mode, status, weather, durationMinutes]);
 
   // Subtle sky-tinted frosted surface variables that shift calmly from dawn pearl -> dusk peach
   useEffect(() => {
@@ -246,6 +254,14 @@ export function App() {
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         tick();
+        const s = useBloomStore.getState();
+        bloomAudio.reconcile({
+          progress: s.gardenProgress,
+          mode: s.mode,
+          status: s.status,
+          weather: s.weather,
+          durationMinutes: s.durationMinutes,
+        });
       } else if (useBloomStore.getState().status === 'running') {
         persistSnapshot();
       }
@@ -264,6 +280,8 @@ export function App() {
   }, [tick, persistSnapshot]);
 
   useEffect(() => {
+    // Support React Strict Mode mount -> cleanup -> mount cleanly
+    bloomAudio.reactivateAfterDispose();
     return () => bloomAudio.dispose();
   }, []);
 
@@ -426,26 +444,28 @@ export function App() {
             />
           )}
 
-          {/* Very small, understated footer credit & developer GitHub link */}
-          <footer
-            aria-label="Developer credit"
-            className={`pointer-events-none fixed inset-x-0 bottom-0 z-10 flex items-center justify-center px-4 pb-[max(0.35rem,env(safe-area-inset-bottom))] transition-opacity duration-500 ${
-              idleFaded && status === 'running' ? 'opacity-40 hover:opacity-100' : 'opacity-100'
-            }`}
-          >
-            <p className="pointer-events-auto text-[10px] leading-none tracking-[0.02em] text-[#FAF9F3]/85 [text-shadow:0_1px_4px_rgba(16,26,18,0.9)] sm:text-[10.5px]">
-              <span>By Hasham Yasir</span>
-              <span className="mx-1.5 opacity-60" aria-hidden="true">·</span>
-              <a
-                href="https://github.com/HashamYasir/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline decoration-[#FAF9F3]/45 underline-offset-2 transition-opacity hover:opacity-100 hover:decoration-[#FAF9F3]/90"
-              >
-                GitHub
-              </a>
-            </p>
-          </footer>
+          {/* Single understated footer credit; fades out during active focus and hides in UI-free views */}
+          {!controlsHidden && (
+            <footer
+              aria-label="Developer credit"
+              className={`pointer-events-none fixed inset-x-0 bottom-0 z-10 flex items-center justify-center px-4 pb-[max(0.45rem,env(safe-area-inset-bottom))] transition-opacity duration-500 ${
+                idleFaded && status === 'running' ? 'opacity-0 pointer-events-none' : 'opacity-90'
+              }`}
+            >
+              <p className="pointer-events-auto text-[10.5px] leading-none tracking-[0.02em] text-[#FAF9F3]/88 [text-shadow:0_1px_5px_rgba(12,20,14,0.92)]">
+                <span>Made by Hasham Yasir</span>
+                <span className="mx-1.5 opacity-60" aria-hidden="true">·</span>
+                <a
+                  href="https://github.com/HashamYasir/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline decoration-[#FAF9F3]/45 underline-offset-2 transition-opacity hover:opacity-100 hover:decoration-[#FAF9F3]/95"
+                >
+                  View GitHub profile ↗
+                </a>
+              </p>
+            </footer>
+          )}
         </>
       )}
     </main>

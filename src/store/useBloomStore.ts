@@ -169,6 +169,27 @@ export const useBloomStore = create<BloomState>((set, get) => {
     });
   };
 
+  let currentSessionKey = `${DEV_PREVIEW_CONFIG?.seed ?? saved?.gardenSeed ?? 108}-${initialRunStarted ?? 'boot'}`;
+
+  const audioSnap = (overrides?: Partial<{
+    progress: number;
+    mode: TimerMode;
+    status: TimerStatus;
+    weather: WeatherMode;
+    durationMinutes: number;
+    sessionKey: string;
+  }>) => {
+    const s = get();
+    return {
+      progress: overrides?.progress ?? s.gardenProgress,
+      mode: overrides?.mode ?? s.mode,
+      status: overrides?.status ?? s.status,
+      weather: overrides?.weather ?? s.weather,
+      durationMinutes: overrides?.durationMinutes ?? s.durationMinutes,
+      sessionKey: overrides?.sessionKey ?? currentSessionKey,
+    };
+  };
+
   return {
     mode: initialMode,
     status: initialStatus,
@@ -263,7 +284,7 @@ export const useBloomStore = create<BloomState>((set, get) => {
       };
       set({ focusPath: next });
       if (becameDone) {
-        bloomAudio.playInteractionChime('milestone');
+        bloomAudio.playMilestoneAccent();
       }
       persist({ focusPath: next });
     },
@@ -299,7 +320,18 @@ export const useBloomStore = create<BloomState>((set, get) => {
         settingsOpen: false,
         focusPathExpanded: false,
       });
-      bloomAudio.playInteractionChime('start');
+      currentSessionKey = `${s.gardenSeed}-${now}`;
+      const snap = audioSnap({
+        mode: nextMode,
+        status: 'running',
+        progress: nextMode === 'break' ? 1 : 0,
+        sessionKey: currentSessionKey,
+      });
+      if (!s.muted && !DEV_PREVIEW_CONFIG && !bloomAudio.isEnabled()) {
+        bloomAudio.setEnabled(true, snap);
+      } else {
+        bloomAudio.onSessionStart(snap);
+      }
       persist({ mode: nextMode, status: 'running', elapsedMs: 0 });
     },
 
@@ -316,7 +348,7 @@ export const useBloomStore = create<BloomState>((set, get) => {
         elapsedMs: elapsed,
         gardenProgress: nextProgress,
       });
-      bloomAudio.playInteractionChime('pause');
+      bloomAudio.onSessionPause(audioSnap({ status: 'paused', progress: nextProgress }));
       persist({ status: 'paused', elapsedMs: elapsed });
     },
 
@@ -329,6 +361,12 @@ export const useBloomStore = create<BloomState>((set, get) => {
           runStartedAtMs: null,
           gardenProgress: 1,
         });
+        if (s.mode === 'focus' && !DEV_PREVIEW_CONFIG) {
+          bloomAudio.notifyFocusCompleted(
+            currentSessionKey,
+            audioSnap({ mode: 'focus', status: 'completed', progress: 1 }),
+          );
+        }
         persist({ status: 'completed', elapsedMs: s.durationMs });
         return;
       }
@@ -338,7 +376,12 @@ export const useBloomStore = create<BloomState>((set, get) => {
         runStartedAtMs: Date.now(),
         settingsOpen: false,
       });
-      bloomAudio.playInteractionChime('start');
+      const snap = audioSnap({ status: 'running' });
+      if (!s.muted && !DEV_PREVIEW_CONFIG && !bloomAudio.isEnabled()) {
+        bloomAudio.setEnabled(true, snap);
+      } else {
+        bloomAudio.onSessionResume(snap);
+      }
       persist({ status: 'running', elapsedMs: s.elapsedMs });
     },
 
@@ -360,7 +403,16 @@ export const useBloomStore = create<BloomState>((set, get) => {
         customOpen: false,
         focusPathExpanded: false,
       });
-      bloomAudio.playInteractionChime('reset');
+      currentSessionKey = `${s.gardenSeed}-idle-${Date.now()}`;
+      bloomAudio.onSessionReset(
+        audioSnap({
+          mode: 'focus',
+          status: 'idle',
+          durationMinutes: targetMin,
+          progress: 0,
+          sessionKey: currentSessionKey,
+        }),
+      );
       persist({ mode: 'focus', status: 'idle', durationMinutes: targetMin, durationMs: targetMs, elapsedMs: 0 });
     },
 
@@ -381,7 +433,17 @@ export const useBloomStore = create<BloomState>((set, get) => {
         settingsOpen: false,
         focusPathExpanded: false,
       });
-      bloomAudio.playInteractionChime('start');
+      const breakSnap = audioSnap({
+        mode: 'break',
+        status: 'running',
+        durationMinutes: breakMin,
+        progress: 1,
+      });
+      if (!get().muted && !DEV_PREVIEW_CONFIG && !bloomAudio.isEnabled()) {
+        bloomAudio.setEnabled(true, breakSnap);
+      } else {
+        bloomAudio.onBreakStart(breakSnap);
+      }
       persist({
         mode: 'break',
         status: 'running',
@@ -412,7 +474,17 @@ export const useBloomStore = create<BloomState>((set, get) => {
         customOpen: false,
         focusPathExpanded: false,
       });
-      bloomAudio.playInteractionChime('reset');
+      currentSessionKey = `${nextSeed}-idle-${Date.now()}`;
+      bloomAudio.onSessionReset(
+        audioSnap({
+          mode: 'focus',
+          status: 'idle',
+          durationMinutes: nextMinutes,
+          progress: 0,
+          weather: nextWeather,
+          sessionKey: currentSessionKey,
+        }),
+      );
       persist({
         mode: 'focus',
         status: 'idle',
@@ -427,7 +499,7 @@ export const useBloomStore = create<BloomState>((set, get) => {
     toggleMute: () => {
       const nextMuted = !get().muted;
       set({ muted: nextMuted });
-      bloomAudio.setEnabled(!nextMuted);
+      bloomAudio.setEnabled(!nextMuted, audioSnap());
       persist({ muted: nextMuted });
     },
 
@@ -457,7 +529,14 @@ export const useBloomStore = create<BloomState>((set, get) => {
           completedCount: nextCount,
           controlsHidden: false,
         });
-        bloomAudio.playInteractionChime('complete');
+        if (s.mode === 'focus' && !DEV_PREVIEW_CONFIG) {
+          bloomAudio.notifyFocusCompleted(
+            currentSessionKey,
+            audioSnap({ mode: 'focus', status: 'completed', progress: 1 }),
+          );
+        } else {
+          bloomAudio.syncState(audioSnap({ status: 'completed', progress: 1 }));
+        }
         persist({ status: 'completed', elapsedMs: s.durationMs, completedCount: nextCount });
       } else {
         const nextProgress = s.mode === 'break' ? 1 : computeProgress(elapsed, s.durationMs);

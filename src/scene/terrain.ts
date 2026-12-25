@@ -74,6 +74,74 @@ function smoothBump(x: number, z: number, cx: number, cz: number, rx: number, rz
 }
 
 /**
+ * Shared irregular shoreline warp matching terrain carving, dry clay bed,
+ * water flooding shader, and marginal reed/rock placement.
+ */
+export function pondShoreWarp(angle: number): number {
+  return (
+    1 +
+    Math.sin(angle * 3 + 0.6) * 0.085 +
+    Math.cos(angle * 5 - 1.1) * 0.048 +
+    Math.sin(angle * 2 - 0.8) * 0.042
+  );
+}
+
+/** Normalized asymmetrical elliptical distance to the lake center (1.0 ≈ shoreline rim). */
+export function basinNormalizedDist(x: number, z: number): number {
+  const pdx = (x - POND_CENTER[0]) / POND_RX;
+  const pdz = (z - POND_CENTER[1]) / POND_RZ;
+  const angle = Math.atan2(pdz, pdx);
+  return Math.hypot(pdx, pdz) / pondShoreWarp(angle);
+}
+
+/** Winding channel center Z coordinate across the dry lake basin. */
+export function streamChannelCenterZ(x: number): number {
+  const nx = (x - POND_CENTER[0]) / POND_RX;
+  return POND_CENTER[1] + Math.sin(nx * 2.45 + 0.35) * 0.42 + Math.cos(nx * 1.35 - 0.6) * 0.16;
+}
+
+/**
+ * Returns [0..1] indicating proximity to the deeper pale meandering stream
+ * channel carved through the dry clay/gravel lake floor (strongest inside the basin).
+ */
+export function streamChannelFactor(x: number, z: number): number {
+  const nx = (x - POND_CENTER[0]) / POND_RX;
+  if (Math.abs(nx) > 0.98) return 0;
+  const cz = streamChannelCenterZ(x);
+  const halfWidth = 0.38 + Math.max(0, Math.sin(nx * 1.9 + 0.4)) * 0.24;
+  const d = Math.abs(z - cz) / halfWidth;
+  if (d >= 1) return 0;
+  const channelEnv = 1 - Math.min(1, Math.pow(Math.abs(nx) / 0.95, 2.2));
+  const t = 1 - d;
+  return t * t * (3 - 2 * t) * channelEnv;
+}
+
+/**
+ * Sculpted basin carve depth (<= 0 meters). Combines a shallow terraced bowl
+ * with an asymmetrical deeper pool east-of-center and a winding pale stream channel.
+ */
+export function basinBedDepth(x: number, z: number): number {
+  const pondDist = basinNormalizedDist(x, z);
+  if (pondDist >= 1.24) return 0;
+
+  const rimT = Math.max(0, 1 - pondDist / 1.24);
+  const bowl = -0.52 * Math.pow(rimT, 1.15);
+
+  // Subtle shelf/terrace undulation so shoreline fills irregularly
+  const microShelf =
+    (Math.sin(x * 1.15 + z * 0.85) * 0.028 + Math.cos(x * 0.72 - z * 1.45) * 0.022) * rimT;
+
+  // Winding stream channel carved deeper through the bed (fills FIRST!)
+  const channel = -0.22 * streamChannelFactor(x, z);
+
+  // Slightly deeper spring headwater pocket left of bridge & wide koi pool right of bridge
+  const springPocket = -smoothBump(x, z, POND_CENTER[0] - 1.75, POND_CENTER[1] - 0.14, 2.25, 1.1, 0.16);
+  const eastPool = -smoothBump(x, z, POND_CENTER[0] + 1.85, POND_CENTER[1] + 0.12, 2.35, 1.12, 0.18);
+
+  return bowl + microShelf + channel + springPocket + eastPool;
+}
+
+/**
  * Continuous sculpted Japanese hill-garden (tsukiyama) heightfield for Lake View.
  * Gentle foreground approach sloping smoothly into the wide central lake basin,
  * subtle right hillside terrace beneath the Pagoda, left village slope beneath
@@ -85,18 +153,20 @@ export function groundHeightAt(x: number, z: number): number {
     Math.cos(x * 0.12 - z * 0.14 + 0.8) * 0.1 +
     Math.sin(x * 0.44 - z * 0.36 + 1.1) * 0.04;
 
-  // Keep the wide central lake basin & near approach calm and natural
-  const centerCalm = smoothBump(x, z, POND_CENTER[0], POND_CENTER[1] + 1.1, 6.2, 4.4, 1);
-  let h = gentleRoll * (1 - centerCalm * 0.62);
+  // Keep the wide central lake basin flat & calm beneath the carved bed so water spans both sides cleanly
+  const centerCalm = smoothBump(x, z, POND_CENTER[0], POND_CENTER[1], 5.6, 2.8, 1);
+  let h = gentleRoll * (1 - centerCalm * 0.96);
 
   // Intentional tsukiyama raised ground beneath Lake View architectural & tree landmarks
-  h += smoothBump(x, z, PAGODA_ANCHOR.x, PAGODA_ANCHOR.z, 5.8, 5.2, 0.82);
-  h += smoothBump(x, z, VILLAGE_HOUSES[0].x, VILLAGE_HOUSES[0].z, 3.8, 3.4, 0.36);
-  h += smoothBump(x, z, VILLAGE_HOUSES[1].x, VILLAGE_HOUSES[1].z, 4.6, 4.0, 0.56);
-  h += smoothBump(x, z, HERO_TREE_ANCHORS[0].x, HERO_TREE_ANCHORS[0].z, 3.0, 2.8, 0.22);
-  h += smoothBump(x, z, HERO_TREE_ANCHORS[1].x, HERO_TREE_ANCHORS[1].z, 3.4, 3.2, 0.36);
-  h += smoothBump(x, z, HERO_TREE_ANCHORS[2].x, HERO_TREE_ANCHORS[2].z, 3.2, 2.8, 0.24);
-  h += smoothBump(x, z, WISTERIA_ANCHOR.x, WISTERIA_ANCHOR.z, 2.4, 2.1, 0.16);
+  // Attenuated smoothly inside the lake basin so slopes never poke through the right pool
+  const outsidePond = THREE_CLAMP((basinNormalizedDist(x, z) - 0.92) / 0.45, 0, 1);
+  h += smoothBump(x, z, PAGODA_ANCHOR.x, PAGODA_ANCHOR.z, 5.8, 5.2, 0.82) * outsidePond;
+  h += smoothBump(x, z, VILLAGE_HOUSES[0].x, VILLAGE_HOUSES[0].z, 3.8, 3.4, 0.36) * outsidePond;
+  h += smoothBump(x, z, VILLAGE_HOUSES[1].x, VILLAGE_HOUSES[1].z, 4.6, 4.0, 0.56) * outsidePond;
+  h += smoothBump(x, z, HERO_TREE_ANCHORS[0].x, HERO_TREE_ANCHORS[0].z, 3.0, 2.8, 0.22) * outsidePond;
+  h += smoothBump(x, z, HERO_TREE_ANCHORS[1].x, HERO_TREE_ANCHORS[1].z, 3.4, 3.2, 0.36) * outsidePond;
+  h += smoothBump(x, z, HERO_TREE_ANCHORS[2].x, HERO_TREE_ANCHORS[2].z, 3.2, 2.8, 0.24) * outsidePond;
+  h += smoothBump(x, z, WISTERIA_ANCHOR.x, WISTERIA_ANCHOR.z, 2.4, 2.1, 0.16) * outsidePond;
 
   // Undulating background hillside with valley saddle behind center/torii
   if (z < -5.2) {
@@ -128,22 +198,37 @@ export function groundHeightAt(x: number, z: number): number {
     h += Math.pow(sideCurve, 1.32) * 2.65 * sideWave;
   }
 
-  // Organic wide lake basin carve (subtle irregular shoreline undulation)
-  const pdx = (x - POND_CENTER[0]) / POND_RX;
-  const pdz = (z - POND_CENTER[1]) / POND_RZ;
-  const angle = Math.atan2(pdz, pdx);
-  const shoreWarp = 1 + Math.sin(angle * 3 + 0.6) * 0.07 + Math.cos(angle * 5 - 1.1) * 0.04;
-  const pondDist = Math.hypot(pdx, pdz) / shoreWarp;
-  const pondDip = pondDist < 1.22 ? -0.44 * Math.pow(Math.max(0, 1 - pondDist / 1.22), 1.25) : 0;
+  // Organic wide lake basin carve (single shared sculpted depression & winding channel)
+  const pondDist = basinNormalizedDist(x, z);
+  const pondDip = basinBedDepth(x, z);
 
   let bankLip = 0;
-  if (pondDist >= 0.96 && pondDist <= 1.65) {
-    const bankT = Math.sin(((pondDist - 0.96) / 0.69) * Math.PI);
+  if (pondDist >= 0.96 && pondDist <= 1.68) {
+    const bankT = Math.sin(((pondDist - 0.96) / 0.72) * Math.PI);
+    const pdz = (z - POND_CENTER[1]) / POND_RZ;
     const northWeight = THREE_CLAMP(-pdz * 0.55 + 0.45, 0, 1);
-    bankLip = bankT * 0.09 * northWeight;
+    bankLip = bankT * 0.1 * northWeight;
   }
 
   return h + pondDip + bankLip;
+}
+
+/** Direct alias exposing exact world Y bed elevation of the lake basin. */
+export function basinBedElevation(x: number, z: number): number {
+  return groundHeightAt(x, z);
+}
+
+/** Reference lowest point inside the carved spring channel and full water surface Y. */
+export const POND_MIN_BED_Y = -0.78;
+export const POND_MAX_SURFACE_Y = -0.08;
+
+/** Maps physical fill [0..1] to absolute world Y water plane elevation. */
+export function computeWaterSurfaceY(fill: number): number {
+  const f = THREE_CLAMP(fill, 0, 1);
+  if (f <= 0) return POND_MIN_BED_Y - 0.08;
+  // Rise gently from deepest channel pockets up to wide reflective shoreline
+  const eased = Math.pow(f, 0.72);
+  return POND_MIN_BED_Y - 0.02 + eased * (POND_MAX_SURFACE_Y - (POND_MIN_BED_Y - 0.02));
 }
 
 function THREE_CLAMP(v: number, min: number, max: number): number {

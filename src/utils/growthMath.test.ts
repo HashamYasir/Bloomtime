@@ -1,54 +1,100 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeGardenGrowth, computePlantProgress } from './growthMath';
+import {
+  computeGardenGrowth,
+  computePlantProgress,
+  computeRainPresence,
+  growth,
+  spatialGrowth,
+  staggeredGrowth,
+} from './growthMath';
 import { computeProgress } from './timerMath';
 
-test('0-15% dawn stage stays dry with calm stepping stones and zero koi/fireflies', () => {
+test('0% dawn stage starts with dry basin, zero koi/fireflies, and calm progression', () => {
   const dawn = computeGardenGrowth(0);
-  const early = computeGardenGrowth(0.1);
   assert.equal(dawn.pondFill, 0);
   assert.equal(dawn.koiActivity, 0);
   assert.equal(dawn.fireflyActivity, 0);
-  assert.equal(dawn.structureSettle, 0);
-  assert.equal(early.pondFill, 0, 'water begins after 15%');
-  assert.ok(early.earlyShoots > 0.2, 'early bank shoots awaken gently');
+  assert.equal(dawn.bridgeSettle, 0);
+  assert.equal(dawn.villageSettle, 0);
+  assert.equal(dawn.pagodaSettle, 0);
+  assert.equal(dawn.sakuraBlossoms, 0);
+
+  const early = computeGardenGrowth(0.12);
+  assert.ok(early.earlyShoots > 0.15, 'early pioneer shoots awaken continuously');
+  assert.ok(early.springEmergence > 0.05, 'spring emerges smoothly in 6-25% window');
+  assert.ok(early.pondFill > 0 && early.pondFill < 0.08, 'water rises gently from channel');
+  assert.ok(early.terrainLushness > 0.04, 'early moss begins spreading from 4%');
 });
 
-test('15-35% spring starts and spreads water while darkening the wet shore', () => {
-  const pre = computeGardenGrowth(0.14);
-  const spring = computeGardenGrowth(0.28);
-  assert.equal(pre.pondFill, 0);
-  assert.ok(spring.pondFill > 0.2 && spring.pondFill < 0.7);
-  assert.ok(spring.shoreWetness > 0.5);
-  assert.ok(spring.terrainLushness > 0.2);
+test('overlapping organic growth windows remain continuous with zero sudden jumps', () => {
+  let prev = computeGardenGrowth(0);
+  for (let i = 1; i <= 100; i++) {
+    const cur = computeGardenGrowth(i / 100);
+    assert.ok(cur.pondFill >= prev.pondFill, 'pondFill must be monotonic');
+    assert.ok(cur.terrainLushness >= prev.terrainLushness, 'terrainLushness must be monotonic');
+    assert.ok(cur.grassGrowth >= prev.grassGrowth, 'grassGrowth must be monotonic');
+    assert.ok(cur.sakuraBlossoms >= prev.sakuraBlossoms, 'sakuraBlossoms must be monotonic');
+    assert.ok(cur.bridgeSettle >= prev.bridgeSettle, 'bridgeSettle must be monotonic');
+    assert.ok(cur.villageSettle >= prev.villageSettle, 'villageSettle must be monotonic');
+    assert.ok(cur.pagodaSettle >= prev.pagodaSettle, 'pagodaSettle must be monotonic');
+    assert.ok(cur.windowLight >= prev.windowLight, 'windowLight must be monotonic');
+    assert.ok(cur.villageLight >= prev.villageLight, 'villageLight must be monotonic');
+    assert.ok(cur.pondFill - prev.pondFill < 0.055, 'pondFill step must stay smooth');
+    assert.ok(cur.sakuraBlossoms - prev.sakuraBlossoms < 0.06, 'sakuraBlossoms step must stay smooth');
+    prev = cur;
+  }
 });
 
-test('35-55% moss spreads, grass rises, and koi emerge into the lake', () => {
+test('mid-session 35-55% fills water, awakens koi, lily pads, and lotus smoothly', () => {
   const mid = computeGardenGrowth(0.5);
-  assert.ok(mid.pondFill > 0.9, 'lake should be nearly full by 50%');
-  assert.ok(mid.koiActivity > 0.35, 'koi swim beneath the surface by 50%');
-  assert.ok(mid.terrainLushness > 0.8);
-  assert.ok(mid.dragonflyActivity > 0.25);
+  assert.ok(mid.pondFill > 0.95, 'lake should be nearly full by 50%');
+  assert.ok(mid.lilyPadGrowth > 0.5, 'lily pads unfurl across 32-65%');
+  assert.ok(mid.koiActivity > 0.15 && mid.koiActivity < 0.6, 'koi emerge gradually 35-80%');
+  assert.ok(mid.lotusGrowth > 0 && mid.lotusGrowth < 0.3, 'lotus opens smoothly 45-80%');
+  assert.ok(mid.sakuraBuds > 0.25, 'sakura buds form ahead of blossoms');
 });
 
-test('55-90% blossoms open, butterflies arrive, and structures settle softly', () => {
-  const blossom = computeGardenGrowth(0.68);
-  const duskPrep = computeGardenGrowth(0.85);
-  assert.ok(blossom.butterflyActivity > 0.65);
-  assert.ok(blossom.treeBloom > 0.75);
-  assert.ok(duskPrep.structureSettle > 0.85);
-  assert.ok(duskPrep.villageLight > 0.3);
-});
+test('late-session 55-100% settles structures independently and brings dusk glow', () => {
+  const s68 = computeGardenGrowth(0.68);
+  assert.ok(s68.bridgeSettle > s68.villageSettle);
+  assert.ok(s68.villageSettle > s68.pagodaSettle);
+  assert.ok(s68.fallingPetals > 0);
+  assert.ok(s68.windowLight === 0);
 
-test('90-100% finale completes every channel cleanly', () => {
+  const s88 = computeGardenGrowth(0.88);
+  assert.equal(s88.pagodaSettle, 1);
+  assert.ok(s88.windowLight > 0.65);
+  assert.ok(s88.villageLight > 0.35);
+  assert.ok(s88.fireflyActivity > 0.2);
+
   const full = computeGardenGrowth(1);
   assert.equal(full.terrainLushness, 1);
   assert.equal(full.pondFill, 1);
   assert.equal(full.koiActivity, 1);
-  assert.equal(full.structureSettle, 1);
+  assert.equal(full.sakuraBlossoms, 1);
+  assert.equal(full.bridgeSettle, 1);
+  assert.equal(full.villageSettle, 1);
+  assert.equal(full.pagodaSettle, 1);
+  assert.equal(full.windowLight, 1);
   assert.equal(full.villageLight, 1);
   assert.equal(full.fireflyActivity, 1);
   assert.equal(full.stageName, 'Sanctuary in dusk bloom');
+});
+
+test('staggeredGrowth and spatialGrowth produce organic per-instance waves', () => {
+  const g0 = growth(0, 0.2, 0.8);
+  const g1 = growth(1, 0.2, 0.8);
+  assert.equal(g0, 0);
+  assert.equal(g1, 1);
+
+  const samples = Array.from({ length: 12 }, (_, i) => staggeredGrowth(0.5, i + 1, 0.2, 0.8));
+  const unique = new Set(samples.map((v) => v.toFixed(3)));
+  assert.ok(unique.size >= 8, 'staggered instances should span distinct growth phases');
+
+  const near = spatialGrowth(0.32, 0.4, 0.5, 0.4, 0.5, 0.1, 0.7, 10, 1);
+  const far = spatialGrowth(0.32, 9.5, 6.0, 0.4, 0.5, 0.1, 0.7, 10, 1);
+  assert.ok(near > far, 'spatial growth should expand outward from the origin');
 });
 
 test('clamping handles negative, >1, and NaN progress safely', () => {
@@ -78,4 +124,19 @@ test('computePlantProgress staggers stem, leaves, and bloom cleanly', () => {
   assert.ok(opening.bloom > 0 && opening.bloom < 1);
   const end = computePlantProgress(0.6, 0.2, 0.5);
   assert.equal(end.bloom, 1);
+});
+
+test('computeRainPresence slows smoothly and clears completely as sun rises', () => {
+  assert.equal(computeRainPresence(0), 1);
+  assert.equal(computeRainPresence(0.24), 1);
+  assert.equal(computeRainPresence(0.78), 0);
+  assert.equal(computeRainPresence(1), 0);
+
+  let prev = computeRainPresence(0);
+  for (let i = 1; i <= 100; i++) {
+    const cur = computeRainPresence(i / 100);
+    assert.ok(cur <= prev, `rainPresence must never rise back up at p=${i / 100}`);
+    assert.ok(prev - cur < 0.04, `rainPresence step must remain smooth at p=${i / 100}`);
+    prev = cur;
+  }
 });

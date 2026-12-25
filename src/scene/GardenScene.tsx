@@ -19,6 +19,7 @@ import { computeBreakMood, computeMood } from './mood';
 import { ContactShadows, MistRibbons, SelectiveBloom } from './AtmosphereFX';
 import { GardenEvents } from './GardenEvents';
 import { WeatherFX } from './WeatherFX';
+import { SunLensFlare } from './SunLensFlare';
 import { DEV_PREVIEW_CONFIG } from '../utils/previewConfig';
 
 import { WeatherMode } from '../utils/timerMath';
@@ -536,6 +537,12 @@ export function GardenScene({
         finaleTimeRef={finaleTimeRef}
         elapsedSecRef={elapsedSecRef}
         reducedMotion={reducedMotion}
+      />
+      <SunLensFlare
+        growthRef={growthRef}
+        bloomBoostRef={bloomBoostRef}
+        weather={DEV_PREVIEW_CONFIG?.weather ?? weather}
+        isBreakMode={isBreakMode || DEV_PREVIEW_CONFIG?.mode === 'break'}
       />
       <SelectiveBloom enabled={quality === 'high' && !isSoftGl} bloomBoostRef={bloomBoostRef} />
     </>

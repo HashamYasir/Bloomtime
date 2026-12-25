@@ -13,15 +13,20 @@ import {
   selectSpacedIndices,
 } from './modelPaths';
 
-test('active model paths reference exact 14 active files under /models/', () => {
-  assert.equal(ACTIVE_MODEL_PATHS.length, 14);
+test('active model paths reference exact 12 active files under /models/', () => {
+  assert.equal(ACTIVE_MODEL_PATHS.length, 12);
   assert.ok(ACTIVE_MODEL_PATHS.includes('/models/Pragoda.glb'));
   assert.ok(ACTIVE_MODEL_PATHS.includes('/models/tori_gate.glb'));
-  assert.ok(ACTIVE_MODEL_PATHS.includes('/models/grass_opt.glb'));
+  assert.ok(ACTIVE_MODEL_PATHS.includes('/models/grass.glb'));
+  assert.ok(!ACTIVE_MODEL_PATHS.includes('/models/grass_opt.glb' as never));
+  assert.ok(!ACTIVE_MODEL_PATHS.includes('/models/Bridge.glb' as never));
+  assert.ok(!ACTIVE_MODEL_PATHS.includes('/models/Pond.glb' as never));
   assert.ok(!ACTIVE_MODEL_PATHS.includes('/models/Pine_Tree.glb' as never));
   assert.ok(!ACTIVE_MODEL_PATHS.includes('/models/House_1.glb' as never));
   assert.ok(!ACTIVE_MODEL_PATHS.includes('/models/House_2.glb' as never));
-  assert.equal(EXCLUDED_MODEL_PATHS.length, 0);
+  assert.equal(EXCLUDED_MODEL_PATHS.length, 2);
+  assert.ok(EXCLUDED_MODEL_PATHS.includes('/models/Pond.glb'));
+  assert.ok(EXCLUDED_MODEL_PATHS.includes('/models/Bridge.glb'));
   for (const path of Object.values(MODEL_PATHS)) {
     assert.match(path, /^\/models\/[A-Za-z0-9_]+\.glb$/);
   }

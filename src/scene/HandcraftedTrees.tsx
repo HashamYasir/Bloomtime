@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { QualityTier } from '../utils/detectSoftwareGl';
-import { computeGardenGrowth } from '../utils/growthMath';
+import { growth, staggeredGrowth } from '../utils/growthMath';
 import { createTaperedTubeGeometry } from './geometries';
 import { GardenTextureSet } from './textures';
 import { createSeededRng } from './terrain';
@@ -310,9 +310,12 @@ export function HandcraftedTree({
     const total = quality === 'low' ? 190 : quality === 'medium' ? 310 : 420;
     const palette = species === 'sakura' ? SAKURA_PALETTE : MAPLE_PALETTE;
     const list: {
-      x: number;
-      y: number;
-      z: number;
+      cx: number;
+      cy: number;
+      cz: number;
+      dx: number;
+      dy: number;
+      dz: number;
       rx: number;
       ry: number;
       rz: number;
@@ -328,13 +331,16 @@ export function HandcraftedTree({
       const theta = u * Math.PI * 2;
       const phi = Math.acos(2 * v - 1);
       const r = Math.pow(rng(), 0.58) * rad;
-      const x = cx + Math.sin(phi) * Math.cos(theta) * r;
-      const y = cy + Math.cos(phi) * r * (species === 'sakura' ? 0.54 : 0.44);
-      const z = cz + Math.sin(phi) * Math.sin(theta) * r;
+      const dx = Math.sin(phi) * Math.cos(theta) * r;
+      const dy = Math.cos(phi) * r * (species === 'sakura' ? 0.54 : 0.44);
+      const dz = Math.sin(phi) * Math.sin(theta) * r;
       list.push({
-        x,
-        y,
-        z,
+        cx,
+        cy,
+        cz,
+        dx,
+        dy,
+        dz,
         rx: (rng() - 0.5) * 1.4,
         ry: rng() * Math.PI * 2,
         rz: (rng() - 0.5) * 1.4,
@@ -372,7 +378,7 @@ export function HandcraftedTree({
   useEffect(() => {
     if (blossomRef.current) {
       instances.forEach((inst, i) => {
-        _dummy.position.set(inst.x, inst.y, inst.z);
+        _dummy.position.set(inst.cx + inst.dx, inst.cy + inst.dy, inst.cz + inst.dz);
         _dummy.rotation.set(inst.rx, inst.ry, inst.rz);
         _dummy.scale.setScalar(inst.s);
         _dummy.updateMatrix();
@@ -402,24 +408,40 @@ export function HandcraftedTree({
   }, [instances, fallenPetals]);
 
   useFrame(({ clock }) => {
-    const g = computeGardenGrowth(growthRef.current);
-    const m = computeMood(growthRef.current);
+    const p = growthRef.current;
+    const m = computeMood(p);
     const t = clock.getElapsedTime();
 
     if (canopyMatRef.current) {
       canopyMatRef.current.color.set(species === 'sakura' ? m.sakuraTint : m.mapleTint);
     }
 
-    // Scale EVERY individual blossom/leaf in place at its exact branch cloud anchor
-    // so dawn shows delicate buds spread across the full canopy instead of shrinking toward trunk base!
-    const bloomScale = 0.56 + g.treeBloom * 0.58;
-    if (blossomRef.current && Math.abs(lastBloomScaleRef.current - bloomScale) > 0.012) {
-      lastBloomScaleRef.current = bloomScale;
+    // Update individual blossoms/leaves on smooth staggered waves (zero uniform pop!)
+    if (blossomRef.current && Math.abs(lastBloomScaleRef.current - p) > 0.0025) {
+      lastBloomScaleRef.current = p;
       for (let i = 0; i < instances.length; i++) {
         const inst = instances[i];
-        _dummy.position.set(inst.x, inst.y, inst.z);
+        let localScale: number;
+        let spread: number;
+        if (species === 'sakura') {
+          // Delicate bare branches with tight twig buds at 0% -> swelling buds (34-68%) -> lush outward clouds (45-90%)
+          const bud = staggeredGrowth(p, seed * 1.7 + i * 3.1, 0.34, 0.68, 0.55);
+          const open = staggeredGrowth(p, seed * 2.3 + i * 5.7, 0.45, 0.90, 0.52);
+          localScale = 0.08 + bud * 0.28 + open * 0.94;
+          spread = 0.2 + bud * 0.22 + open * 0.58;
+        } else {
+          // Maple foliage unfurls outward gradually across 35-82%
+          const leaf = staggeredGrowth(p, seed * 1.9 + i * 4.3, 0.35, 0.82, 0.52);
+          localScale = 0.1 + leaf * 1.04;
+          spread = 0.24 + leaf * 0.76;
+        }
+        _dummy.position.set(
+          inst.cx + inst.dx * spread,
+          inst.cy + inst.dy * spread,
+          inst.cz + inst.dz * spread,
+        );
         _dummy.rotation.set(inst.rx, inst.ry, inst.rz);
-        _dummy.scale.setScalar(inst.s * bloomScale);
+        _dummy.scale.setScalar(inst.s * localScale);
         _dummy.updateMatrix();
         blossomRef.current.setMatrixAt(i, _dummy.matrix);
       }
@@ -430,12 +452,16 @@ export function HandcraftedTree({
       canopyGrpRef.current.rotation.z = Math.sin(t * 0.55 + seed * 0.1) * 0.015;
     }
     if (fallenRef.current) {
-      const showFallen = g.treeBloom > 0.35;
-      fallenRef.current.visible = showFallen;
+      const fallenProgress = growth(p, 0.56, 0.98);
+      fallenRef.current.visible = fallenProgress > 0.005;
+      if (fallenRef.current.visible) {
+        const mat = fallenRef.current.material as THREE.MeshStandardMaterial;
+        mat.opacity = Math.min(1, fallenProgress * 1.15);
+      }
     }
   });
 
-  const barkTint = species === 'sakura' ? '#8C7064' : '#948176';
+  const barkTint = species === 'sakura' ? '#A48D80' : '#9E8B7F';
 
   return (
     <group position={[position[0], position[1] - 0.06, position[2]]} rotation={[0, rotY, 0]} scale={scale}>
@@ -476,8 +502,9 @@ export function HandcraftedTree({
         ref={fallenRef}
         args={[blossomGeo, undefined, fallenPetals.length]}
         frustumCulled={false}
+        visible={false}
       >
-        <meshStandardMaterial color="#FFFFFF" roughness={0.78} side={THREE.DoubleSide} />
+        <meshStandardMaterial color="#FFFFFF" roughness={0.78} side={THREE.DoubleSide} transparent opacity={0} />
       </instancedMesh>
     </group>
   );

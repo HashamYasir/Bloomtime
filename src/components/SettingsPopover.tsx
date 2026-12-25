@@ -257,21 +257,6 @@ export function SettingsPopover({
         <Camera className="h-4 w-4" strokeWidth={1.85} />
         <span>{postcardBusy ? 'Capturing postcard…' : 'Save postcard'}</span>
       </button>
-
-      <div className="mt-2.5 px-2 text-[11px] leading-relaxed text-[var(--surface-ink-muted)]">
-        <p>
-          Bloomtime — peaceful focus garden by{' '}
-          <a
-            href="https://github.com/HashamYasir/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-medium text-[var(--surface-ink)] underline decoration-current/40 underline-offset-2 hover:decoration-current"
-          >
-            Hasham Yasir
-          </a>
-          .
-        </p>
-      </div>
     </div>
   );
 }

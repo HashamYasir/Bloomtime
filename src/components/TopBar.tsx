@@ -49,7 +49,7 @@ export function TopBar({
   const dimmed = controlsHidden || idleFaded;
   return (
     <header
-      className={`pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between px-4 py-3 pt-[max(0.85rem,env(safe-area-inset-top))] sm:px-6 sm:py-4 [@media(max-height:520px)]:py-2 transition-opacity duration-500 ${
+      className={`pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between gap-2 px-3 py-3 pt-[max(0.85rem,env(safe-area-inset-top))] sm:px-6 sm:py-4 [@media(max-height:520px)]:py-2 transition-opacity duration-500 ${
         dimmed && !settingsOpen ? 'opacity-30 hover:opacity-100 focus-within:opacity-100' : 'opacity-100'
       }`}
     >
@@ -57,14 +57,14 @@ export function TopBar({
       <button
         type="button"
         onClick={onResetHome}
-        className="pointer-events-auto botanical-surface-subtle inline-flex min-h-[44px] items-center rounded-2xl px-3 py-1.5 text-left transition-colors hover:bg-[#FAF9F3]/90 whitespace-nowrap shrink-0"
+        className="pointer-events-auto botanical-surface-subtle inline-flex min-h-[44px] items-center rounded-2xl px-2.5 sm:px-3 py-1.5 text-left transition-colors hover:bg-[#FAF9F3]/90 whitespace-nowrap shrink-0"
         aria-label="Bloomtime home"
       >
-        <BloomLogo size={24} className="max-[360px]:gap-1.5" />
+        <BloomLogo size={24} className="max-[360px]:gap-1.5 max-[360px]:text-[0.95rem]" />
       </button>
 
       {/* Utility icon controls (>=44px touch targets) */}
-      <div className="pointer-events-auto relative flex items-center gap-2 shrink-0">
+      <div className="pointer-events-auto relative flex items-center gap-1.5 sm:gap-2 shrink-0">
         <button
           type="button"
           onClick={onToggleMute}
