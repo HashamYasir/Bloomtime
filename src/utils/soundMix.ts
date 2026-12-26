@@ -97,10 +97,18 @@ export function computeTransitionFadeMs(durationMinutes?: number): number {
  * Enforces the hard <= MAX_ACTIVE_BEDS budget by keeping only the loudest beds
  * when crossfades overlap with weather layers.
  */
-function enforceBedBudget(beds: Record<AudioBedId, number>): number {
+function enforceBedBudget(
+  beds: Record<AudioBedId, number>,
+  protectedIds: readonly AudioBedId[] = [],
+): number {
   const nonZero = ALL_BED_IDS.filter((id) => beds[id] > 0);
   if (nonZero.length > MAX_ACTIVE_BEDS) {
-    nonZero.sort((a, b) => beds[b] - beds[a]);
+    nonZero.sort((a, b) => {
+      const aProt = protectedIds.includes(a) ? 1 : 0;
+      const bProt = protectedIds.includes(b) ? 1 : 0;
+      if (aProt !== bProt) return bProt - aProt;
+      return beds[b] - beds[a];
+    });
     for (let i = MAX_ACTIVE_BEDS; i < nonZero.length; i++) {
       beds[nonZero[i]] = 0;
     }
@@ -185,12 +193,13 @@ export function computeSoundMix(input: SoundMixInput): SoundMixTarget {
     const insectsDuskTrim = 1 - 0.22 * easeInOutSine(rangeProgress(p, 0.92, 1.0));
     beds['insects-evening'] = 0.24 * insectsIn * insectsDuskTrim;
 
-    // 5. Wildlife accents (sparse, never crowded, retired at dusk)
-    // Dawn allows an occasional distant bird; canopy peaks slightly; birds retire by 0.80.
-    const birdDawn = 0.32 * (1 - easeInOutSine(rangeProgress(p, 0.22, 0.38)));
-    const birdCanopy = easeInOutSine(rangeProgress(p, 0.46, 0.60)) *
-      (1 - easeInOutSine(rangeProgress(p, 0.72, 0.82)));
-    birdWeight = Math.max(birdDawn, 0.78 * birdCanopy);
+    // 5. Wildlife accents (sparse, continuous across sunrise drizzle, retired by dusk)
+    // Dawn allows an occasional distant bird; canopy birdsong blooms continuously 24–86% with zero dead zone.
+    const birdDawn = 0.28 * (1 - easeInOutSine(rangeProgress(p, 0.26, 0.46)));
+    const birdCanopy =
+      easeInOutSine(rangeProgress(p, 0.24, 0.52)) *
+      (1 - easeInOutSine(rangeProgress(p, 0.72, 0.86)));
+    birdWeight = Math.max(birdDawn, 0.82 * birdCanopy);
 
     // Single hollow bamboo knock eligible gently during evening (0.74–0.90)
     bambooWeight =
@@ -200,28 +209,33 @@ export function computeSoundMix(input: SoundMixInput): SoundMixTarget {
   }
 
   // Apply weather modifications (unknown/missing defaults safely to 'clear')
+  let activeRainPresence = 0;
   if (weather === 'rain') {
-    // Rain eases smoothly as the sun rises (24%->78%) during focus sessions,
-    // gradually yielding to canopy breeze, flowing water, birdsong, and evening insects.
+    // Break mode stays serene moonlit night without restarting morning rain.
+    // Focus sessions hold cozy rain at dawn and fade smoothly to 0 by 70%.
     const rainPresence =
-      mode === 'break' ? 0.72 : status === 'idle' ? 1.0 : computeRainPresence(p);
-    const blend = (damp: number) => 1 - (1 - damp) * rainPresence;
+      mode === 'break' ? 0 : status === 'idle' ? 1.0 : computeRainPresence(p);
+    activeRainPresence = rainPresence;
+    if (rainPresence > 0.004) {
+      const blend = (damp: number) => 1 - (1 - damp) * rainPresence;
 
-    beds['air-dawn'] *= blend(0.48);
-    beds['air-canopy'] *= blend(0.45);
-    beds['reeds-shore'] *= blend(0.22);
-    beds['water-flow'] *= blend(0.84);
-    beds['insects-evening'] *= blend(0.52);
-    birdWeight *= blend(0.35);
-    bambooWeight *= blend(0.5);
+      beds['air-dawn'] *= blend(0.42);
+      beds['air-canopy'] *= blend(0.42);
+      beds['reeds-shore'] *= blend(0.22);
+      beds['water-trickle'] *= blend(0.72);
+      beds['water-flow'] *= blend(0.70);
+      beds['insects-evening'] *= blend(0.48);
+      birdWeight *= blend(0.42);
+      bambooWeight *= blend(0.5);
 
-    const rainGain = (mode === 'break' ? 0.30 : 0.34) * rainPresence;
-    beds['rain-soft'] = rainGain;
-    // Water impact droplets only when visible water exists and rain is still falling
-    if (!isDryBasin && rainPresence > 0.01) {
-      beds['rain-water'] = (mode === 'break' ? 0.20 : 0.22) * rainPresence;
-    } else {
-      beds['rain-water'] = 0;
+      // Clearly audible gentle rainfall balanced against raw file RMS (-23 / -24.9 dB)
+      beds['rain-soft'] = 0.52 * rainPresence;
+      // Water impact droplets only when visible water exists and rain is still falling
+      if (!isDryBasin && rainPresence > 0.01) {
+        beds['rain-water'] = 0.36 * rainPresence;
+      } else {
+        beds['rain-water'] = 0;
+      }
     }
   } else if (weather === 'snow') {
     // Quieter overall, dampened foliage and minimal wildlife; never a winter storm
@@ -255,8 +269,15 @@ export function computeSoundMix(input: SoundMixInput): SoundMixTarget {
     beds['rain-water'] = 0;
   }
 
-  // Enforce max 4 simultaneous continuous beds including weather
-  const activeBedCount = enforceBedBudget(beds);
+  // Enforce max 4 simultaneous continuous beds including weather,
+  // protecting active rain layers from eviction while focus rain is falling.
+  const protectedBeds: AudioBedId[] =
+    weather === 'rain' && activeRainPresence > 0.004
+      ? isDryBasin
+        ? ['rain-soft']
+        : ['rain-soft', 'rain-water']
+      : [];
+  const activeBedCount = enforceBedBudget(beds, protectedBeds);
 
   // Wildlife only runs during active live playback (never paused/idle/completed/dusk tail)
   const allowWildlife =

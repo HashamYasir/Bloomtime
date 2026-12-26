@@ -1,0 +1,416 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronDown, Leaf, Map as MapIcon, Maximize2, Minimize2 } from 'lucide-react';
+import type { QualityTier } from '../utils/detectSoftwareGl';
+import type { TimerStatus, WeatherMode } from '../utils/timerMath';
+import { emitGardenInteraction } from '../utils/reminderLogic';
+import {
+  onTopDownCaptureReady,
+  requestTopDownCapture,
+} from '../utils/topDownBridge';
+
+const COLLAPSED_STORAGE_KEY = 'bloomtime.gardenPreview.collapsed';
+
+interface GardenPreviewProps {
+  gardenProgress: number;
+  gardenSeed: number;
+  status: TimerStatus;
+  isBreakMode: boolean;
+  weather: WeatherMode;
+  quality: QualityTier;
+  controlsHidden: boolean;
+  settingsOpen?: boolean;
+  idleFaded: boolean;
+  reducedMotion: boolean;
+}
+
+function readPersistedCollapsed(): boolean | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(COLLAPSED_STORAGE_KEY);
+    if (raw === '1') return true;
+    if (raw === '0') return false;
+  } catch {
+    // ignore storage access issues
+  }
+  return null;
+}
+
+function writePersistedCollapsed(collapsed: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(COLLAPSED_STORAGE_KEY, collapsed ? '1' : '0');
+  } catch {
+    // ignore quota / private mode
+  }
+}
+
+function getViewportTier(): 'mobile' | 'tablet' | 'laptop' | 'desktop' | 'landscape' {
+  if (typeof window === 'undefined') return 'desktop';
+  if (window.innerHeight < 520) return 'landscape';
+  if (window.innerWidth < 768) return 'mobile';
+  if (window.innerWidth < 1024) return 'tablet';
+  if (window.innerWidth < 1320) return 'laptop';
+  return 'desktop';
+}
+
+export function GardenPreview({
+  gardenProgress,
+  gardenSeed,
+  status,
+  isBreakMode,
+  weather,
+  quality,
+  controlsHidden,
+  settingsOpen = false,
+  idleFaded,
+}: GardenPreviewProps) {
+  const [tier, setTier] = useState(() => getViewportTier());
+  const [dockOffsetPx, setDockOffsetPx] = useState<number | null>(null);
+  const [hasCapture, setHasCapture] = useState(false);
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    const t = getViewportTier();
+    if (t === 'mobile' || t === 'landscape') return true;
+    return readPersistedCollapsed() ?? false;
+  });
+  const [enlarged, setEnlarged] = useState(false);
+
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const lastCaptureProgressRef = useRef<number>(-1);
+  const lastCaptureKeyRef = useRef<string>('');
+  const lastCaptureTimeRef = useRef<number>(0);
+  const latestRef = useRef({ gardenProgress, gardenSeed, isBreakMode, weather, quality });
+  latestRef.current = { gardenProgress, gardenSeed, isBreakMode, weather, quality };
+
+  const faded = idleFaded && status === 'running';
+  const suspended = collapsed || controlsHidden || settingsOpen;
+
+  // Responsive viewport-centered panel sizing matching reference diorama proportions (1.65:1)
+  const isCompactTier = tier === 'mobile' || tier === 'landscape';
+  const isTabletTier = tier === 'tablet';
+  const panelWidthStyle: string = enlarged
+    ? isCompactTier
+      ? 'min(312px, calc(100vw - 24px))'
+      : isTabletTier
+        ? 'min(380px, calc(100vw - 40px))'
+        : 'min(490px, 38vw)'
+    : isCompactTier
+      ? 'min(264px, calc(100vw - 24px))'
+      : isTabletTier
+        ? 'clamp(240px, 31vw, 290px)'
+        : tier === 'laptop'
+          ? 'clamp(300px, 24vw, 340px)'
+          : 'clamp(320px, 24.5vw, 372px)';
+
+  useEffect(() => {
+    const onResize = () => {
+      const next = getViewportTier();
+      setTier(next);
+      if (next === 'mobile' || next === 'landscape') {
+        setEnlarged(false);
+        setCollapsed(true);
+      } else {
+        setCollapsed(readPersistedCollapsed() ?? false);
+      }
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Measure ControlDock height on centered-dock layouts (tablet & mobile portrait)
+  // so Top-Down View floats cleanly above the card with zero overlap.
+  useEffect(() => {
+    if (tier === 'desktop' || tier === 'laptop' || tier === 'landscape') {
+      setDockOffsetPx(null);
+      return;
+    }
+
+    const measure = () => {
+      const dock = document.querySelector<HTMLElement>('[data-control-dock="true"]');
+      if (!dock) {
+        setDockOffsetPx(null);
+        return;
+      }
+      const rect = dock.getBoundingClientRect();
+      if (rect.height <= 0) {
+        setDockOffsetPx(null);
+        return;
+      }
+      const nextBottom = Math.round(window.innerHeight - rect.top + 12);
+      setDockOffsetPx(Math.max(24, Math.min(window.innerHeight - 120, nextBottom)));
+    };
+
+    measure();
+    const dock = document.querySelector<HTMLElement>('[data-control-dock="true"]');
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    if (dock && ro) ro.observe(dock);
+    window.addEventListener('resize', measure);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [tier, status, collapsed, enlarged]);
+
+  useEffect(() => {
+    if (!enlarged) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setEnlarged(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [enlarged]);
+
+  const performCapture = useCallback((force = false): boolean => {
+    const canvas = canvasRef.current;
+    if (!canvas || typeof document === 'undefined' || document.hidden) return false;
+    const now = performance.now();
+    const cur = latestRef.current;
+    const key = `${cur.gardenSeed}-${cur.isBreakMode ? 'b' : 'f'}-${cur.weather}-${cur.quality}`;
+    const progressDelta = Math.abs(cur.gardenProgress - lastCaptureProgressRef.current);
+    // Deduplicate back-to-back non-forced captures & unchanged states
+    if (!force) {
+      if (lastCaptureKeyRef.current === key && progressDelta < 0.02) {
+        return hasCapture;
+      }
+      if (now - lastCaptureTimeRef.current < 1200) {
+        return hasCapture;
+      }
+    }
+
+    const ok = requestTopDownCapture({
+      canvas,
+      quality: cur.quality,
+      progress: cur.gardenProgress,
+      isBreakMode: cur.isBreakMode,
+    });
+    if (ok) {
+      lastCaptureProgressRef.current = cur.gardenProgress;
+      lastCaptureKeyRef.current = key;
+      lastCaptureTimeRef.current = now;
+      setHasCapture(true);
+    }
+    return ok;
+  }, [hasCapture]);
+
+  // Initial capture once the 3D GardenScene registers its orthographic capture handler.
+  // Retries every 350ms (bounded to ~10s) until the first capture succeeds, preventing
+  // blank placeholders when WebGL/GLB assets finish initializing after mount.
+  useEffect(() => {
+    if (suspended) return;
+    let cancelled = false;
+    let settledTimer: number | null = null;
+
+    const triggerInitial = () => {
+      if (cancelled) return;
+      if (performCapture(true)) {
+        if (settledTimer === null) {
+          settledTimer = window.setTimeout(() => {
+            if (!cancelled) performCapture(true);
+          }, 1200);
+        }
+      }
+    };
+
+    const unsub = onTopDownCaptureReady(() => {
+      window.requestAnimationFrame(triggerInitial);
+    });
+
+    let retryCount = 0;
+    const retryInterval = hasCapture
+      ? null
+      : window.setInterval(() => {
+          retryCount += 1;
+          if (performCapture(true) || retryCount >= 28) {
+            window.clearInterval(retryInterval!);
+          }
+        }, 350);
+
+    return () => {
+      cancelled = true;
+      unsub();
+      if (retryInterval !== null) window.clearInterval(retryInterval);
+      if (settledTimer !== null) window.clearTimeout(settledTimer);
+    };
+  }, [suspended, hasCapture, performCapture]);
+
+  // Refresh promptly after meaningful state jumps (seed, break mode, weather, quality, large progress change)
+  useEffect(() => {
+    if (suspended || faded) return;
+    const t = window.setTimeout(() => performCapture(false), 180);
+    return () => window.clearTimeout(t);
+  }, [suspended, faded, gardenSeed, isBreakMode, weather, quality, gardenProgress, performCapture]);
+
+  // Throttled live refresh during active growth scaled by quality tier;
+  // stops completely when paused, faded, collapsed, hidden, Settings open, or in background tabs.
+  useEffect(() => {
+    if (suspended || faded || status !== 'running') return;
+    const intervalMs =
+      quality === 'low'
+        ? enlarged
+          ? 3500
+          : 6000
+        : quality === 'medium'
+          ? enlarged
+            ? 2800
+            : 4500
+          : enlarged
+            ? 2500
+            : 3800;
+    const id = window.setInterval(() => {
+      if (!document.hidden) {
+        performCapture(true);
+      }
+    }, intervalMs);
+
+    const onVisibility = () => {
+      if (!document.hidden) {
+        performCapture(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [suspended, faded, status, enlarged, quality, performCapture]);
+
+  const handleToggleCollapse = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    if (next) {
+      setEnlarged(false);
+    } else {
+      lastCaptureKeyRef.current = '';
+      lastCaptureTimeRef.current = 0;
+    }
+    if (!isCompactTier) {
+      writePersistedCollapsed(next);
+    }
+  };
+
+  const handleToggleEnlarge = () => {
+    const next = !enlarged;
+    setEnlarged(next);
+    if (next) {
+      // Count deliberate miniature expansion independently for playful reminders
+      emitGardenInteraction('preview');
+      window.requestAnimationFrame(() => performCapture(true));
+    }
+  };
+
+  // Temporarily hide while controls are hidden or Settings is open (preserving user state)
+  if (controlsHidden || settingsOpen) return null;
+
+  const positionClass =
+    'fixed z-20 right-3 md:right-5 lg:right-5 lg:bottom-[max(2.1rem,calc(env(safe-area-inset-bottom)+1.5rem))] [@media(max-height:520px)]:right-auto [@media(max-height:520px)]:left-3 [@media(max-height:520px)]:bottom-[max(0.75rem,env(safe-area-inset-bottom))]';
+  const positionStyle =
+    dockOffsetPx !== null ? ({ bottom: `${dockOffsetPx}px` } as const) : undefined;
+
+  if (collapsed) {
+    return (
+      <div
+        style={positionStyle}
+        className={`${positionClass} transition-opacity duration-500 ${
+          faded ? 'opacity-25 hover:opacity-100 focus-within:opacity-100' : 'opacity-100'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={handleToggleCollapse}
+          aria-expanded={false}
+          aria-label="Open Top-Down View"
+          title="Open Top-Down View"
+          data-testid="garden-preview-toggle"
+          className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#F3EBDC]/28 bg-[#19231C]/82 text-[#F5EFE2] shadow-[0_8px_22px_-8px_rgba(8,14,10,0.62)] backdrop-blur-md transition-colors hover:bg-[#223026]/92 sm:h-10 sm:w-10"
+        >
+          <MapIcon className="h-4 w-4" strokeWidth={1.75} />
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <aside
+      aria-label="Top-Down View miniature garden preview"
+      data-testid="garden-preview"
+      style={positionStyle}
+      className={`${positionClass} transition-opacity duration-500 ${
+        faded ? 'opacity-25 hover:opacity-100 focus-within:opacity-100' : 'opacity-100'
+      }`}
+    >
+      <div
+        className="overflow-hidden rounded-[18px] border border-[#F3EBDC]/24 bg-[#19231C]/80 p-2.5 shadow-[0_14px_34px_-12px_rgba(6,12,8,0.64)] backdrop-blur-md transition-[width] duration-300 ease-out"
+        style={{ width: panelWidthStyle }}
+      >
+        {/* Minimal refined header matching reference diorama */}
+        <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5 text-[#F5EFE2]">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <Leaf className="h-3.5 w-3.5 shrink-0 text-[#9CC097]" strokeWidth={1.9} />
+            <span className="truncate text-[13.5px] font-medium leading-none tracking-[0.01em] text-[#F5EFE2]/95 sm:text-[14.5px]">
+              Top-Down View
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-0.5">
+            <button
+              type="button"
+              onClick={handleToggleEnlarge}
+              aria-expanded={enlarged}
+              aria-label={enlarged ? 'Shrink Top-Down View' : 'Enlarge Top-Down View'}
+              title={enlarged ? 'Return to normal size' : 'Enlarge view'}
+              data-testid="garden-preview-enlarge"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[#F5EFE2]/70 transition-colors hover:bg-[#F3EBDC]/12 hover:text-[#FAF9F3]"
+            >
+              {enlarged ? (
+                <Minimize2 className="h-3 w-3" strokeWidth={1.85} />
+              ) : (
+                <Maximize2 className="h-3 w-3" strokeWidth={1.85} />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={handleToggleCollapse}
+              aria-expanded={true}
+              aria-label="Collapse Top-Down View"
+              title="Collapse Top-Down View"
+              data-testid="garden-preview-collapse"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[#F5EFE2]/70 transition-colors hover:bg-[#F3EBDC]/12 hover:text-[#FAF9F3]"
+            >
+              <ChevronDown className="h-3.5 w-3.5" strokeWidth={1.85} />
+            </button>
+          </div>
+        </div>
+
+        {/* Rounded inner orthographic diorama viewport (~1.65:1 aspect ratio) */}
+        <button
+          type="button"
+          onClick={handleToggleEnlarge}
+          aria-label={enlarged ? 'Click to return Top-Down View to normal size' : 'Click to enlarge Top-Down View'}
+          className="relative block aspect-[1.65/1] w-full cursor-pointer overflow-hidden rounded-[12px] border border-[#F3EBDC]/14 bg-[#2E3F31] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#DCEBDD]"
+        >
+          <canvas
+            ref={canvasRef}
+            width={480}
+            height={288}
+            className={`block h-full w-full object-cover transition-opacity duration-300 ${
+              hasCapture ? 'opacity-100' : 'opacity-0'
+            }`}
+            aria-hidden="true"
+          />
+
+          {/* Subtle clean North compass pointer matching reference style */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute right-2 top-2 flex flex-col items-center drop-shadow-[0_1px_3px_rgba(0,0,0,0.75)]"
+          >
+            <span className="text-[8px] font-semibold leading-none tracking-[0.08em] text-[#FAF9F3]/92">
+              N
+            </span>
+            <svg width="11" height="16" viewBox="0 0 12 18" fill="none" className="mt-0.5">
+              <polygon points="6,1 10.5,11 6,8.8 1.5,11" fill="#FAF9F3" />
+              <polygon points="6,17 9,11.6 6,9.8 3,11.6" fill="rgba(250,249,243,0.42)" />
+            </svg>
+          </div>
+        </button>
+      </div>
+    </aside>
+  );
+}

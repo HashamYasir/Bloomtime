@@ -523,12 +523,21 @@ function computeLanternLevels(p: number): [number, number, number, number, numbe
   return [l0, l1, l2, l3, l4];
 }
 
+let lastMoodKey = Number.NaN;
+let lastMoodValue: MoodState | null = null;
+let cachedBreakMood: MoodState | null = null;
+
 /**
  * Pure, smooth 9-keyframe linear-RGB mood interpolation across Bloomtime's
  * continuous emotional arc (`0..1`). Safe for headless Node unit tests.
+ * Uses an exact single-entry cache so all per-frame scene subscribers sharing
+ * the same `growthRef.current` reuse one calculation with zero allocations.
  */
 export function computeMood(progress: number): MoodState {
   const p = clamp01(progress);
+  if (lastMoodValue !== null && lastMoodKey === p) {
+    return lastMoodValue;
+  }
   let k0 = KEYFRAMES[0];
   let k1 = KEYFRAMES[KEYFRAMES.length - 1];
 
@@ -543,9 +552,12 @@ export function computeMood(progress: number): MoodState {
   const span = Math.max(1e-6, k1.p - k0.p);
   const t = smootherstep((p - k0.p) / span);
   const lanternLevels = computeLanternLevels(p);
-  const lanternLitCount = lanternLevels.filter((v) => v >= 0.08).length;
+  let lanternLitCount = 0;
+  for (let i = 0; i < 5; i++) {
+    if (lanternLevels[i] >= 0.08) lanternLitCount++;
+  }
 
-  return {
+  const result: MoodState = {
     progress: p,
     skyZenith: lerpHexLinear(k0.skyZenith, k1.skyZenith, t),
     skyMid: lerpHexLinear(k0.skyMid, k1.skyMid, t),
@@ -588,13 +600,18 @@ export function computeMood(progress: number): MoodState {
     birdActivity: lerp(k0.birdActivity, k1.birdActivity, t),
     mistRibbonOpacity: lerp(k0.mistRibbonOpacity, k1.mistRibbonOpacity, t),
   };
+
+  lastMoodKey = p;
+  lastMoodValue = result;
+  return result;
 }
 
 /**
  * Peaceful cool moonlit night sanctuary mood for break mode.
  */
 export function computeBreakMood(): MoodState {
-  return {
+  if (cachedBreakMood) return cachedBreakMood;
+  cachedBreakMood = {
     progress: 1,
     skyZenith: '#0B1222',
     skyMid: '#15223D',
@@ -637,4 +654,5 @@ export function computeBreakMood(): MoodState {
     birdActivity: 0.08,
     mistRibbonOpacity: 0.18,
   };
+  return cachedBreakMood;
 }

@@ -149,7 +149,7 @@ test('deserializeSession migrates legacy v1-v3 sessions cleanly without theme pr
   assert.equal(parsed.notificationsEnabled, false);
 });
 
-test('deserializeSession preserves valid v5 weather, break duration, and notifications', () => {
+test('deserializeSession preserves valid v5 weather on active/paused sessions and guarantees rain for idle focus', () => {
   const raw = JSON.stringify({
     version: 5,
     mode: 'break',
@@ -173,4 +173,24 @@ test('deserializeSession preserves valid v5 weather, break duration, and notific
   assert.equal(parsed.weather, 'snow');
   assert.equal(parsed.breakDurationMinutes, 10);
   assert.equal(parsed.notificationsEnabled, true);
+
+  const staleIdle = deserializeSession(
+    JSON.stringify({
+      version: 5,
+      mode: 'focus',
+      status: 'idle',
+      durationMinutes: 25,
+      durationMs: 1_500_000,
+      elapsedMs: 0,
+      gardenSeed: 100,
+      completedCount: 2,
+      muted: false,
+      reducedMotion: false,
+      qualityMode: 'auto',
+      focusPath: { task: '', steps: [] },
+      weather: 'clear',
+    }),
+  );
+  assert.ok(staleIdle);
+  assert.equal(staleIdle.weather, 'rain');
 });

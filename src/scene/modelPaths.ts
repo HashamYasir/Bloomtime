@@ -2,10 +2,11 @@ import type { QualityTier } from '../utils/detectSoftwareGl';
 
 /**
  * Centralized registry of exact filenames currently inside `public/models/`.
- * 12 active runtime GLB assets are loaded into the Japanese garden.
- * `Pond.glb` and `Bridge.glb` remain untouched in `public/models/` but are retired
- * from runtime loading in favor of the sculpted physical lake basin and custom
- * procedural Taiko-bashi bridge (`TaikoBridge.tsx`).
+ * 8 active runtime GLB assets are loaded into the Japanese garden.
+ * `Pond.glb`, `Bridge.glb`, `Maple_Tree.glb`, `Sakura_Tree.glb`, `Stone_Pathway.glb`,
+ * and `tori_gate.glb` remain untouched in `public/models/` but are retired from
+ * runtime preloading in favor of the sculpted lake basin and custom handcrafted
+ * procedural implementations (saving ~4.5 MB of download & parse work on startup).
  */
 export const MODEL_PATHS = {
   sakuraTree: '/models/Sakura_Tree.glb',
@@ -23,23 +24,23 @@ export const MODEL_PATHS = {
 } as const;
 
 export const ACTIVE_MODEL_PATHS = [
-  MODEL_PATHS.sakuraTree,
   MODEL_PATHS.stoneLantern,
   MODEL_PATHS.flowers,
   MODEL_PATHS.bamboo,
   MODEL_PATHS.butterfly,
   MODEL_PATHS.flyingGull,
-  MODEL_PATHS.mapleTree,
   MODEL_PATHS.pragoda,
   MODEL_PATHS.rocks,
-  MODEL_PATHS.stonePathway,
-  MODEL_PATHS.toriGate,
   MODEL_PATHS.grass,
 ] as const;
 
 export const EXCLUDED_MODEL_PATHS = [
   '/models/Pond.glb',
   '/models/Bridge.glb',
+  '/models/Maple_Tree.glb',
+  '/models/Sakura_Tree.glb',
+  '/models/Stone_Pathway.glb',
+  '/models/tori_gate.glb',
 ] as const;
 
 /** Exact Y-axis PCA alignment rotation (rad) correcting tori_gate.glb's 48.24° diagonal export. */

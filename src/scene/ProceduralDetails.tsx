@@ -598,6 +598,8 @@ export function ProceduralDetails({
         args={[geos.boulder, undefined, data.boulders.length]}
         castShadow={castShadow}
         receiveShadow={castShadow}
+        onPointerDown={(e) => e.stopPropagation()}
+        onPointerUp={(e) => e.stopPropagation()}
       >
         <meshStandardMaterial
           map={textures.stoneMap}

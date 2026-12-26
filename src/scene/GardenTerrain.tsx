@@ -196,30 +196,43 @@ export function GardenTerrain({
     [],
   );
 
+  const lastTerrainPRef = useRef(-1);
+
   useFrame(({ clock }) => {
     const p = growthRef.current;
-    const m = computeMood(p);
-    const g = computeGardenGrowth(p);
-    if (terrainMatRef.current) {
-      terrainMatRef.current.color.set(m.terrainTint);
+    if (Math.abs(p - lastTerrainPRef.current) >= 0.0005) {
+      lastTerrainPRef.current = p;
+      const m = computeMood(p);
+      const g = computeGardenGrowth(p);
+      if (terrainMatRef.current) {
+        terrainMatRef.current.color.set(m.terrainTint);
+      }
+      shaderUniformsRef.current.uMossSpread.value = g.terrainLushness;
+      shaderUniformsRef.current.uWaterY.value = computeWaterSurfaceY(g.pondFill);
+      shaderUniformsRef.current.uWetness.value = g.shoreWetness;
     }
-    shaderUniformsRef.current.uMossSpread.value = g.terrainLushness;
-    shaderUniformsRef.current.uWaterY.value = computeWaterSurfaceY(g.pondFill);
-    shaderUniformsRef.current.uWetness.value = g.shoreWetness;
 
-    const t = clock.getElapsedTime();
-    stoneRingRefs.current.forEach((mesh, idx) => {
-      if (!mesh) return;
-      mesh.visible = hasStep1Reward;
-      if (hasStep1Reward) {
+    if (hasStep1Reward) {
+      const t = clock.getElapsedTime();
+      stoneRingRefs.current.forEach((mesh, idx) => {
+        if (!mesh) return;
+        mesh.visible = true;
         const pulse = 1 + Math.sin(t * 2.2 - idx * 0.45) * 0.06;
         mesh.scale.set(pulse, pulse, 1);
-      }
-    });
+      });
+    } else {
+      stoneRingRefs.current.forEach((mesh) => {
+        if (mesh && mesh.visible) mesh.visible = false;
+      });
+    }
   });
 
   return (
-    <group name="japanese-valley-terrain">
+    <group
+      name="japanese-valley-terrain"
+      onPointerDown={(e) => e.stopPropagation()}
+      onPointerUp={(e) => e.stopPropagation()}
+    >
       {/* Continuous rolling terrain transforming dry earth → spatially spreading lush moss */}
       <mesh geometry={geos.ground} receiveShadow={castShadow} castShadow={false}>
         <meshStandardMaterial

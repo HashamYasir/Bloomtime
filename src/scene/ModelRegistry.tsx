@@ -11,7 +11,6 @@ import {
   FlowerVariationName,
   MODEL_PATHS,
   MODEL_TARGET_HEIGHTS,
-  TORII_GATE_ALIGN_ROT_Y,
   computeNormalizedScaleAndOffset,
   computeSpanScaleAndOffset,
   selectFlowerVariation,
@@ -24,7 +23,7 @@ import { computeMood } from './mood';
 const _GRASS_COL_A = new THREE.Color('#8BA86B');
 const _GRASS_COL_B = new THREE.Color('#5F804E');
 
-// Preload all 12 actively integrated GLB models once into drei's shared cache
+// Preload the 8 actively integrated GLB models once into drei's shared cache
 for (const path of ACTIVE_MODEL_PATHS) {
   useGLTF.preload(path);
 }
@@ -80,187 +79,7 @@ function sanitizeForMerge(
   return geo;
 }
 
-interface SakuraTreeGLBProps {
-  position: [number, number, number];
-  rotY: number;
-  scale: number;
-  growthRef: React.MutableRefObject<number>;
-  castShadow: boolean;
-  phase: number;
-}
 
-export function SakuraTreeGLB({
-  position,
-  rotY,
-  scale,
-  growthRef,
-  castShadow,
-  phase,
-}: SakuraTreeGLBProps) {
-  const gltf = useGLTF(MODEL_PATHS.sakuraTree);
-  const rootRef = useRef<THREE.Group>(null);
-
-  const blossomRef = useRef<THREE.InstancedMesh>(null);
-  const blossomMatRef = useRef<THREE.MeshStandardMaterial>(null);
-
-  const blossomGeo = useMemo(() => new THREE.IcosahedronGeometry(0.45, 1), []);
-  const blossomClusters = useMemo(
-    () => [
-      // Central crown dome
-      { x: 0.0, y: 3.35, z: 0.0, sx: 1.32, sy: 0.88, sz: 1.24 },
-      { x: -0.45, y: 3.16, z: 0.35, sx: 1.15, sy: 0.82, sz: 1.1 },
-      { x: 0.52, y: 3.22, z: -0.25, sx: 1.2, sy: 0.84, sz: 1.12 },
-      // Mid-upper wide Japanese cloud layers
-      { x: -1.02, y: 2.86, z: 0.2, sx: 1.14, sy: 0.74, sz: 1.02 },
-      { x: 1.05, y: 2.92, z: 0.35, sx: 1.12, sy: 0.72, sz: 1.04 },
-      { x: -0.8, y: 2.95, z: -0.76, sx: 1.08, sy: 0.72, sz: 0.98 },
-      { x: 0.78, y: 2.84, z: -0.82, sx: 1.12, sy: 0.7, sz: 1.0 },
-      { x: 0.05, y: 3.0, z: 0.88, sx: 1.1, sy: 0.72, sz: 0.98 },
-      { x: -0.1, y: 3.05, z: -0.92, sx: 1.08, sy: 0.72, sz: 0.96 },
-      // Lower sweeping bough blossom tufts
-      { x: -1.42, y: 2.52, z: 0.44, sx: 0.88, sy: 0.62, sz: 0.84 },
-      { x: 1.44, y: 2.58, z: -0.1, sx: 0.92, sy: 0.64, sz: 0.86 },
-      { x: -1.28, y: 2.48, z: -0.56, sx: 0.84, sy: 0.6, sz: 0.8 },
-      { x: 1.08, y: 2.42, z: 0.74, sx: 0.84, sy: 0.6, sz: 0.8 },
-      { x: -0.56, y: 2.56, z: 1.02, sx: 0.88, sy: 0.62, sz: 0.84 },
-      { x: 0.45, y: 2.52, z: 0.98, sx: 0.82, sy: 0.58, sz: 0.78 },
-      { x: 0.18, y: 3.55, z: 0.18, sx: 0.92, sy: 0.68, sz: 0.9 },
-      { x: -0.42, y: 3.48, z: -0.22, sx: 0.86, sy: 0.65, sz: 0.84 },
-      { x: 0.6, y: 3.42, z: 0.34, sx: 0.84, sy: 0.64, sz: 0.82 },
-      { x: -1.56, y: 2.3, z: 0.08, sx: 0.7, sy: 0.54, sz: 0.68 },
-      { x: 1.6, y: 2.34, z: 0.36, sx: 0.72, sy: 0.54, sz: 0.7 },
-    ],
-    [],
-  );
-
-  const instance = useMemo(() => {
-    const base = gltf.scene.clone(true);
-    base.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(base);
-    const norm = computeNormalizedScaleAndOffset(
-      [box.min.x, box.min.y, box.min.z],
-      [box.max.x, box.max.y, box.max.z],
-      MODEL_TARGET_HEIGHTS.sakuraTree,
-    );
-
-    const clonedMaterials: THREE.Material[] = [];
-    const leafMaterials: THREE.MeshStandardMaterial[] = [];
-    base.traverse((child) => {
-      if (!(child instanceof THREE.Mesh)) return;
-      child.castShadow = castShadow;
-      child.receiveShadow = castShadow;
-      const mats = Array.isArray(child.material) ? child.material : [child.material];
-      const nextMats = mats.map((m) => {
-        if (!(m instanceof THREE.MeshStandardMaterial)) return m;
-        const mat = m.clone();
-        clonedMaterials.push(mat);
-        mat.metalness = 0;
-        if (mat.name.toLowerCase().includes('leaf')) {
-          leafMaterials.push(mat);
-          mat.color.set('#E3BAC7');
-          mat.emissive.set('#6E3048');
-          mat.emissiveIntensity = 0.04;
-          mat.alphaTest = 0.25;
-          mat.transparent = false;
-          mat.side = THREE.DoubleSide;
-          mat.roughness = 0.78;
-          mat.needsUpdate = true;
-        } else {
-          mat.color.set('#4D362E');
-          mat.roughness = 0.9;
-        }
-        return mat;
-      });
-      child.material = Array.isArray(child.material) ? nextMats : nextMats[0];
-    });
-
-    return {
-      object: base,
-      scale: norm.scale,
-      offset: norm.offset,
-      clonedMaterials,
-      leafMaterials,
-    };
-  }, [gltf.scene, castShadow]);
-
-  useEffect(() => {
-    const mesh = blossomRef.current;
-    if (!mesh) return;
-    const dummy = new THREE.Object3D();
-    const palette = ['#F9D2DD', '#F4B8CB', '#FCE2EA', '#EDABC0'];
-    const c = new THREE.Color();
-    blossomClusters.forEach((b, i) => {
-      dummy.position.set(b.x, b.y, b.z);
-      dummy.rotation.set((i % 3) * 0.22, i * 0.85, (i % 2) * 0.16);
-      dummy.scale.set(b.sx, b.sy, b.sz);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-      c.set(palette[i % palette.length]);
-      mesh.setColorAt(i, c);
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  }, [blossomClusters]);
-
-  useEffect(() => {
-    return () => {
-      blossomGeo.dispose();
-      instance.clonedMaterials.forEach((m) => m.dispose());
-    };
-  }, [blossomGeo, instance]);
-
-  useFrame(({ clock }) => {
-    if (!rootRef.current) return;
-    const g = computeGardenGrowth(growthRef.current);
-    const m = computeMood(growthRef.current);
-    const t = clock.getElapsedTime();
-    const s = scale * (0.78 + g.treeBloom * 0.26);
-    rootRef.current.scale.setScalar(s);
-    rootRef.current.rotation.z = Math.sin(t * 0.58 + phase) * 0.014;
-    for (let i = 0; i < instance.leafMaterials.length; i++) {
-      instance.leafMaterials[i].color.set(m.sakuraTint);
-      instance.leafMaterials[i].emissiveIntensity = 0.02 + m.sunOpacity * 0.12;
-    }
-    if (blossomRef.current) {
-      // Quiet muted buds at 0%, full lush sakura clouds bursting open as session progresses
-      const bloomScale = 0.26 + Math.pow(g.treeBloom, 0.72) * 0.78;
-      blossomRef.current.scale.setScalar(bloomScale);
-      blossomRef.current.position.y = (1 - bloomScale) * 2.1;
-    }
-    if (blossomMatRef.current) {
-      blossomMatRef.current.color.set(m.sakuraTint);
-      blossomMatRef.current.emissiveIntensity = 0.04 + m.sunOpacity * 0.16;
-    }
-  });
-
-  return (
-    <group position={[position[0], position[1] - 0.05, position[2]]} rotation={[0, rotY, 0]}>
-      <group ref={rootRef}>
-        <primitive
-          object={instance.object}
-          scale={instance.scale}
-          position={instance.offset}
-        />
-        <instancedMesh
-          ref={blossomRef}
-          name="sakura-blossom-canopy"
-          args={[blossomGeo, undefined, blossomClusters.length]}
-          castShadow={castShadow}
-          receiveShadow={castShadow}
-        >
-          <meshStandardMaterial
-            ref={blossomMatRef}
-            color="#F6C8D6"
-            emissive="#7A364E"
-            emissiveIntensity={0.08}
-            roughness={0.82}
-            metalness={0}
-          />
-        </instancedMesh>
-      </group>
-    </group>
-  );
-}
 
 /**
  * Loads `Stone_Lantern.glb` (30 raw sub-meshes at 1.33M-unit height) and merges
@@ -445,9 +264,20 @@ export function InstancedFlowersGLB({
     return map;
   }, [plants, quality, pondCenter]);
 
+  const lastFlowerUpdateRef = useRef(-1);
+  const lastFlowerProgressRef = useRef(-1);
+
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
     const gNow = growthRef.current;
+    const hasActivePulse = pollinationPulsesRef.current.size > 0;
+    const progressChanged = Math.abs(gNow - lastFlowerProgressRef.current) > 0.001;
+    const minInterval = quality === 'low' ? 0.05 : 0.033;
+    if (!hasActivePulse && !progressChanged && t - lastFlowerUpdateRef.current < minInterval) {
+      return;
+    }
+    lastFlowerUpdateRef.current = t;
+    lastFlowerProgressRef.current = gNow;
 
     for (let vIdx = 0; vIdx < variations.length; vIdx++) {
       const mesh = meshRefs.current[vIdx];
@@ -455,14 +285,18 @@ export function InstancedFlowersGLB({
       const list = buckets.get(variations[vIdx].name);
       if (!list || list.length === 0) continue;
 
+      let dirty = false;
       for (let i = 0; i < list.length; i++) {
         const data = list[i];
         const pg = computePlantProgress(gNow, data.emergeStart, data.emergeEnd);
         if (pg.overall <= 0.005) {
-          _dummy.position.set(data.x, data.y - 5, data.z);
-          _dummy.scale.setScalar(0.0001);
-          _dummy.updateMatrix();
-          mesh.setMatrixAt(i, _dummy.matrix);
+          if (progressChanged || lastFlowerProgressRef.current < 0.01) {
+            _dummy.position.set(data.x, data.y - 5, data.z);
+            _dummy.scale.setScalar(0.0001);
+            _dummy.updateMatrix();
+            mesh.setMatrixAt(i, _dummy.matrix);
+            dirty = true;
+          }
           continue;
         }
 
@@ -472,6 +306,8 @@ export function InstancedFlowersGLB({
           const age = t - pulseTime;
           if (age >= 0 && age < 1.1) {
             visitNod = Math.sin(age * 16) * Math.exp(-age * 3.8) * 0.18;
+          } else if (age >= 1.1) {
+            pollinationPulsesRef.current.delete(data.id);
           }
         }
 
@@ -488,8 +324,9 @@ export function InstancedFlowersGLB({
         _dummy.scale.set(sXZ, sY, sXZ);
         _dummy.updateMatrix();
         mesh.setMatrixAt(i, _dummy.matrix);
+        dirty = true;
       }
-      mesh.instanceMatrix.needsUpdate = true;
+      if (dirty) mesh.instanceMatrix.needsUpdate = true;
     }
   });
 
@@ -668,11 +505,22 @@ export function InstancedBambooGLB({
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }, [clumps]);
 
+  const lastBambooUpdateRef = useRef(-1);
+  const lastBambooProgressRef = useRef(-1);
+
   useFrame(({ clock }) => {
     const mesh = meshRef.current;
     if (!mesh || clumps.length === 0) return;
     const t = clock.getElapsedTime();
-    const g = computeGardenGrowth(growthRef.current);
+    const p = growthRef.current;
+    const minInterval = quality === 'low' ? 0.06 : 0.033;
+    if (Math.abs(p - lastBambooProgressRef.current) < 0.001 && t - lastBambooUpdateRef.current < minInterval) {
+      return;
+    }
+    lastBambooUpdateRef.current = t;
+    lastBambooProgressRef.current = p;
+
+    const g = computeGardenGrowth(p);
 
     for (let i = 0; i < clumps.length; i++) {
       const c = clumps[i];
@@ -771,64 +619,7 @@ export function InstancedRocksGLB({
   );
 }
 
-/**
- * `Stone_Pathway.glb` — single `InstancedMesh` draw call for all stepping stones,
- * matching each stone's exact footprint so Focus Path Step 1 golden rings align cleanly.
- */
-export function InstancedStonePathwayGLB({
-  stones,
-  getHeight,
-  castShadow,
-}: {
-  stones: { x: number; z: number; rx: number; rz: number; rotY: number }[];
-  getHeight: (x: number, z: number) => number;
-  castShadow: boolean;
-}) {
-  const gltf = useGLTF(MODEL_PATHS.stonePathway);
-  const meshRef = useRef<THREE.InstancedMesh>(null);
 
-  const asset = useMemo(
-    () =>
-      extractNormalizedSingleMesh(gltf.scene, 'stonePath', MODEL_TARGET_HEIGHTS.stonePathwayHeight, {
-        roughness: 0.88,
-      }),
-    [gltf.scene],
-  );
-
-  useEffect(() => {
-    return () => {
-      asset?.geometry.dispose();
-      asset?.material.dispose();
-    };
-  }, [asset]);
-
-  useEffect(() => {
-    const mesh = meshRef.current;
-    if (!mesh || stones.length === 0) return;
-    stones.forEach((st, i) => {
-      const sy = getHeight(st.x, st.z);
-      _dummy.position.set(st.x, sy - 0.018, st.z);
-      _dummy.rotation.set(0, st.rotY, 0);
-      _dummy.scale.set(st.rx * 1.15, 1, st.rz * 1.15);
-      _dummy.updateMatrix();
-      mesh.setMatrixAt(i, _dummy.matrix);
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-  }, [stones, getHeight]);
-
-  if (!asset || stones.length === 0) return null;
-
-  return (
-    <instancedMesh
-      ref={meshRef}
-      name="stone-pathway-glb"
-      args={[asset.geometry, asset.material, stones.length]}
-      frustumCulled={false}
-      castShadow={castShadow}
-      receiveShadow={castShadow}
-    />
-  );
-}
 
 
 
@@ -931,109 +722,7 @@ export function PragodaGLB({
   );
 }
 
-export function MapleTreeGLB({
-  position,
-  rotY,
-  scale,
-  growthRef,
-  castShadow,
-  phase,
-}: {
-  position: [number, number, number];
-  rotY: number;
-  scale: number;
-  growthRef: React.MutableRefObject<number>;
-  castShadow: boolean;
-  phase: number;
-}) {
-  const gltf = useGLTF(MODEL_PATHS.mapleTree);
-  const rootRef = useRef<THREE.Group>(null);
 
-  const instance = useMemo(() => {
-    const base = gltf.scene.clone(true);
-    base.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(base);
-    const norm = computeNormalizedScaleAndOffset(
-      [box.min.x, box.min.y, box.min.z],
-      [box.max.x, box.max.y, box.max.z],
-      MODEL_TARGET_HEIGHTS.mapleTree,
-    );
-
-    const clonedMaterials: THREE.Material[] = [];
-    const leafMaterials: THREE.MeshStandardMaterial[] = [];
-    base.traverse((child) => {
-      if (!(child instanceof THREE.Mesh)) return;
-      child.castShadow = castShadow;
-      child.receiveShadow = castShadow;
-      const mats = Array.isArray(child.material) ? child.material : [child.material];
-      const nextMats = mats.map((m) => {
-        if (!(m instanceof THREE.MeshStandardMaterial)) return m;
-        const mat = m.clone();
-        clonedMaterials.push(mat);
-        mat.metalness = 0;
-        if (mat.map) {
-          mat.map.colorSpace = THREE.SRGBColorSpace;
-        }
-        if (mat.name.toLowerCase().includes('leave') || mat.name.toLowerCase().includes('leaf')) {
-          leafMaterials.push(mat);
-          mat.alphaTest = 0.34;
-          mat.transparent = false;
-          mat.side = THREE.DoubleSide;
-          mat.roughness = 0.78;
-          mat.color.set('#8B7D7D');
-          mat.needsUpdate = true;
-        } else {
-          mat.roughness = 0.92;
-        }
-        return mat;
-      });
-      child.material = Array.isArray(child.material) ? nextMats : nextMats[0];
-    });
-
-    return {
-      object: base,
-      scale: norm.scale,
-      offset: norm.offset,
-      clonedMaterials,
-      leafMaterials,
-    };
-  }, [gltf.scene, castShadow]);
-
-  useEffect(() => {
-    return () => {
-      instance.clonedMaterials.forEach((m) => m.dispose());
-    };
-  }, [instance]);
-
-  useFrame(({ clock }) => {
-    if (!rootRef.current) return;
-    const g = computeGardenGrowth(growthRef.current);
-    const m = computeMood(growthRef.current);
-    const t = clock.getElapsedTime();
-    const s = scale * (0.74 + g.treeBloom * 0.28);
-    rootRef.current.scale.setScalar(s);
-    rootRef.current.rotation.z = Math.sin(t * 0.52 + phase) * 0.012;
-    for (let i = 0; i < instance.leafMaterials.length; i++) {
-      instance.leafMaterials[i].color.set(m.mapleTint);
-    }
-  });
-
-  return (
-    <group
-      name="maple-tree-glb"
-      position={[position[0], position[1] - 0.08, position[2]]}
-      rotation={[0, rotY, 0]}
-    >
-      <group ref={rootRef}>
-        <primitive
-          object={instance.object}
-          scale={instance.scale}
-          position={instance.offset}
-        />
-      </group>
-    </group>
-  );
-}
 
 /**
  * Shared geometry/material loader hook for `Butterfly.glb` (unrigged — animated
@@ -1059,95 +748,7 @@ export function useButterflyAsset() {
   return asset;
 }
 
-/**
- * `tori_gate.glb` — PCA-aligned (+0.8419 rad) to face squarely along local Z,
- * normalized to `MODEL_TARGET_HEIGHTS.toriGate` with bottom-center pivot y=0,
- * softened matte vermilion (`#C04332`) & dark charcoal (`#2F3438`) materials.
- */
-export function ToriiGateGLB({
-  position,
-  rotY,
-  scale = 1,
-  castShadow,
-}: {
-  position: [number, number, number];
-  rotY: number;
-  scale?: number;
-  castShadow: boolean;
-}) {
-  const gltf = useGLTF(MODEL_PATHS.toriGate);
 
-  const instance = useMemo(() => {
-    const alignGroup = new THREE.Group();
-    const cloned = gltf.scene.clone(true);
-    // Correct diagonal export orientation so gate width runs cleanly along local X
-    cloned.rotation.y = TORII_GATE_ALIGN_ROT_Y;
-    alignGroup.add(cloned);
-    alignGroup.updateMatrixWorld(true);
-
-    const box = new THREE.Box3().setFromObject(alignGroup);
-    const norm = computeNormalizedScaleAndOffset(
-      [box.min.x, box.min.y, box.min.z],
-      [box.max.x, box.max.y, box.max.z],
-      MODEL_TARGET_HEIGHTS.toriGate,
-    );
-
-    const clonedMaterials: THREE.Material[] = [];
-    cloned.traverse((child) => {
-      if (!(child instanceof THREE.Mesh)) return;
-      child.castShadow = castShadow;
-      child.receiveShadow = castShadow;
-      const mats = Array.isArray(child.material) ? child.material : [child.material];
-      const next = mats.map((m) => {
-        if (!(m instanceof THREE.MeshStandardMaterial)) return m;
-        const mat = m.clone();
-        clonedMaterials.push(mat);
-        const name = (mat.name || '').toLowerCase();
-        // mat14 = bright vermilion wood; mat23 = harsh near-black trim
-        if (name.includes('14') || mat.color.r > 0.5) {
-          mat.color.set('#C04332');
-          mat.roughness = 0.68;
-          mat.metalness = 0;
-        } else {
-          mat.color.set('#2F3438');
-          mat.roughness = 0.78;
-          mat.metalness = 0.04;
-        }
-        mat.needsUpdate = true;
-        return mat;
-      });
-      child.material = Array.isArray(child.material) ? next : next[0];
-    });
-
-    return {
-      object: alignGroup,
-      scale: norm.scale,
-      offset: norm.offset,
-      clonedMaterials,
-    };
-  }, [gltf.scene, castShadow]);
-
-  useEffect(() => {
-    return () => {
-      instance.clonedMaterials.forEach((m) => m.dispose());
-    };
-  }, [instance]);
-
-  return (
-    <group
-      name="torii-gate-glb"
-      position={[position[0], position[1] - 0.04, position[2]]}
-      rotation={[0, rotY, 0]}
-      scale={scale}
-    >
-      <primitive
-        object={instance.object}
-        scale={instance.scale}
-        position={instance.offset}
-      />
-    </group>
-  );
-}
 
 /**
  * `grass.glb` — instanced clumps around water margins, rocks, path edges & roots
@@ -1215,19 +816,32 @@ export function InstancedGrassClumpsGLB({
     return selectSpacedIndices(grass, 0.95, cap);
   }, [grass, quality]);
 
+  const lastTintRef = useRef('');
+  const lastGrassUpdateRef = useRef(-1);
+  const lastGrassProgressRef = useRef(-1);
+
   useFrame(({ clock }) => {
     if (clumps.length === 0) return;
     const t = clock.getElapsedTime();
     const p = growthRef.current;
-    const m = computeMood(p);
-
-    if (matARef.current) {
-      _colorTmp.set(m.grassTint).multiply(_GRASS_COL_A);
-      matARef.current.color.copy(_colorTmp);
+    const minInterval = quality === 'low' ? 0.06 : 0.033;
+    if (Math.abs(p - lastGrassProgressRef.current) < 0.001 && t - lastGrassUpdateRef.current < minInterval) {
+      return;
     }
-    if (matBRef.current) {
-      _colorTmp.set(m.grassTint).multiply(_GRASS_COL_B);
-      matBRef.current.color.copy(_colorTmp);
+    lastGrassUpdateRef.current = t;
+    lastGrassProgressRef.current = p;
+
+    const m = computeMood(p);
+    if (lastTintRef.current !== m.grassTint) {
+      lastTintRef.current = m.grassTint;
+      if (matARef.current) {
+        _colorTmp.set(m.grassTint).multiply(_GRASS_COL_A);
+        matARef.current.color.copy(_colorTmp);
+      }
+      if (matBRef.current) {
+        _colorTmp.set(m.grassTint).multiply(_GRASS_COL_B);
+        matBRef.current.color.copy(_colorTmp);
+      }
     }
 
     const mA = meshARef.current;

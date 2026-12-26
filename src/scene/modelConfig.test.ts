@@ -13,20 +13,29 @@ import {
   selectSpacedIndices,
 } from './modelPaths';
 
-test('active model paths reference exact 12 active files under /models/', () => {
-  assert.equal(ACTIVE_MODEL_PATHS.length, 12);
+test('active model paths reference exact 8 active files under /models/', () => {
+  assert.equal(ACTIVE_MODEL_PATHS.length, 8);
   assert.ok(ACTIVE_MODEL_PATHS.includes('/models/Pragoda.glb'));
-  assert.ok(ACTIVE_MODEL_PATHS.includes('/models/tori_gate.glb'));
+  assert.ok(ACTIVE_MODEL_PATHS.includes('/models/Stone_Lantern.glb'));
+  assert.ok(ACTIVE_MODEL_PATHS.includes('/models/Flowers.glb'));
+  assert.ok(ACTIVE_MODEL_PATHS.includes('/models/Bamboo.glb'));
+  assert.ok(ACTIVE_MODEL_PATHS.includes('/models/Butterfly.glb'));
+  assert.ok(ACTIVE_MODEL_PATHS.includes('/models/Flying_Gull.glb'));
+  assert.ok(ACTIVE_MODEL_PATHS.includes('/models/Rocks.glb'));
   assert.ok(ACTIVE_MODEL_PATHS.includes('/models/grass.glb'));
-  assert.ok(!ACTIVE_MODEL_PATHS.includes('/models/grass_opt.glb' as never));
+  assert.ok(!ACTIVE_MODEL_PATHS.includes('/models/Maple_Tree.glb' as never));
+  assert.ok(!ACTIVE_MODEL_PATHS.includes('/models/Sakura_Tree.glb' as never));
+  assert.ok(!ACTIVE_MODEL_PATHS.includes('/models/Stone_Pathway.glb' as never));
+  assert.ok(!ACTIVE_MODEL_PATHS.includes('/models/tori_gate.glb' as never));
   assert.ok(!ACTIVE_MODEL_PATHS.includes('/models/Bridge.glb' as never));
   assert.ok(!ACTIVE_MODEL_PATHS.includes('/models/Pond.glb' as never));
-  assert.ok(!ACTIVE_MODEL_PATHS.includes('/models/Pine_Tree.glb' as never));
-  assert.ok(!ACTIVE_MODEL_PATHS.includes('/models/House_1.glb' as never));
-  assert.ok(!ACTIVE_MODEL_PATHS.includes('/models/House_2.glb' as never));
-  assert.equal(EXCLUDED_MODEL_PATHS.length, 2);
+  assert.equal(EXCLUDED_MODEL_PATHS.length, 6);
   assert.ok(EXCLUDED_MODEL_PATHS.includes('/models/Pond.glb'));
   assert.ok(EXCLUDED_MODEL_PATHS.includes('/models/Bridge.glb'));
+  assert.ok(EXCLUDED_MODEL_PATHS.includes('/models/Maple_Tree.glb'));
+  assert.ok(EXCLUDED_MODEL_PATHS.includes('/models/Sakura_Tree.glb'));
+  assert.ok(EXCLUDED_MODEL_PATHS.includes('/models/Stone_Pathway.glb'));
+  assert.ok(EXCLUDED_MODEL_PATHS.includes('/models/tori_gate.glb'));
   for (const path of Object.values(MODEL_PATHS)) {
     assert.match(path, /^\/models\/[A-Za-z0-9_]+\.glb$/);
   }

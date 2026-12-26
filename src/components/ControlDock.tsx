@@ -528,7 +528,7 @@ export function ControlDock({
   if (status === 'idle') {
     return (
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center px-2.5 pb-[max(1.35rem,calc(env(safe-area-inset-bottom)+1.05rem))] sm:px-3 sm:pb-[max(1.85rem,calc(env(safe-area-inset-bottom)+1.5rem))] lg:items-start lg:px-6 lg:pb-[max(2.1rem,calc(env(safe-area-inset-bottom)+1.5rem))] [@media(max-height:520px)]:inset-y-0 [@media(max-height:520px)]:left-auto [@media(max-height:520px)]:right-0 [@media(max-height:520px)]:w-[286px] [@media(max-height:520px)]:justify-center [@media(max-height:520px)]:px-3 [@media(max-height:520px)]:py-2">
-        <div className="pointer-events-auto botanical-surface w-full max-w-[308px] max-h-[42dvh] overflow-y-auto overflow-x-hidden rounded-[18px] p-2.5 sm:max-w-[400px] sm:max-h-[42dvh] sm:rounded-[22px] sm:p-4 lg:max-h-[calc(100dvh-6rem)] lg:rounded-[24px] lg:p-5 [@media(max-height:520px)]:max-h-[calc(100dvh-2.2rem)] [@media(max-height:520px)]:max-w-none [@media(max-height:520px)]:rounded-[20px] [@media(max-height:520px)]:p-3">
+        <div data-control-dock="true" className="pointer-events-auto botanical-surface w-full max-w-[308px] max-h-[42dvh] overflow-y-auto overflow-x-hidden rounded-[18px] p-2.5 sm:max-w-[400px] sm:max-h-[42dvh] sm:rounded-[22px] sm:p-4 lg:max-h-[calc(100dvh-6rem)] lg:rounded-[24px] lg:p-5 [@media(max-height:520px)]:max-h-[calc(100dvh-2.2rem)] [@media(max-height:520px)]:max-w-none [@media(max-height:520px)]:rounded-[20px] [@media(max-height:520px)]:p-3">
           <div className="flex flex-col items-center text-center">
             <p className="text-[9.5px] font-medium text-[#5A6B5C] sm:text-[11.5px] [@media(max-height:520px)]:hidden">
               Choose a focus duration to awaken the sanctuary.
@@ -669,6 +669,7 @@ export function ControlDock({
     >
       <button
         type="button"
+        data-control-dock="true"
         onClick={onToggleControlsHidden}
         aria-expanded={!controlsHidden}
         className="pointer-events-auto botanical-surface-subtle mb-1.5 inline-flex min-h-[30px] items-center gap-1 rounded-full px-3 text-[10px] font-medium text-[var(--surface-ink-muted)] transition-colors hover:bg-[#FAF9F3]/90 hover:text-[var(--surface-ink)] sm:mb-2 sm:min-h-[44px] sm:gap-1.5 sm:px-4 sm:text-[11.5px] [@media(max-height:520px)]:min-h-[36px]"

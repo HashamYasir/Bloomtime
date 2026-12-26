@@ -135,23 +135,54 @@ test('weather variants modify mix cleanly and unknown weather defaults safely to
   assert.ok(snow.beds['water-flow'] < clear.beds['water-flow']);
 });
 
-test('rainy focus session gradually slows rain audio and opens into clear-weather soundscape as sun rises', () => {
+test('rainy focus session gradually slows rain audio and opens into clear-weather soundscape by 70%', () => {
   const early = computeSoundMix({ progress: 0.25, mode: 'focus', status: 'running', weather: 'rain' });
   const mid = computeSoundMix({ progress: 0.45, mode: 'focus', status: 'running', weather: 'rain' });
-  const late = computeSoundMix({ progress: 0.58, mode: 'focus', status: 'running', weather: 'rain' });
-  const clearEnd = computeSoundMix({ progress: 0.85, mode: 'focus', status: 'running', weather: 'clear' });
-  const rainEnd = computeSoundMix({ progress: 0.85, mode: 'focus', status: 'running', weather: 'rain' });
+  const late = computeSoundMix({ progress: 0.55, mode: 'focus', status: 'running', weather: 'rain' });
+  const clearAfter = computeSoundMix({ progress: 0.72, mode: 'focus', status: 'running', weather: 'clear' });
+  const rainAfter = computeSoundMix({ progress: 0.72, mode: 'focus', status: 'running', weather: 'rain' });
 
   // Rain softens monotonically across sunrise window
   assert.ok(early.beds['rain-soft'] > mid.beds['rain-soft']);
   assert.ok(mid.beds['rain-soft'] > late.beds['rain-soft']);
   assert.ok(late.beds['rain-soft'] > 0);
-  assert.equal(rainEnd.beds['rain-soft'], 0);
-  assert.equal(rainEnd.beds['rain-water'], 0);
+  assert.equal(rainAfter.beds['rain-soft'], 0);
+  assert.equal(rainAfter.beds['rain-water'], 0);
 
-  // Once rain clears by 78%, acoustics match clear golden hour identically
-  assert.deepEqual(rainEnd.beds, clearEnd.beds);
-  assert.equal(rainEnd.birdWeight, clearEnd.birdWeight);
+  // Once rain clears by 70%, acoustics match clear sunny sanctuary identically
+  assert.deepEqual(rainAfter.beds, clearAfter.beds);
+  assert.equal(rainAfter.birdWeight, clearAfter.birdWeight);
+
+  // Zero birdsong dead zone across sunrise + after-rain transition (30%–75%)
+  for (let pct = 30; pct <= 75; pct += 2) {
+    const rm = computeSoundMix({ progress: pct / 100, mode: 'focus', status: 'running', weather: 'rain' });
+    assert.ok(rm.birdWeight > 0.05, `birdWeight dead zone at ${pct}%: ${rm.birdWeight}`);
+    assert.equal(rm.allowWildlife, true);
+  }
+});
+
+test('rain-soft and rain-water remain clearly audible and protected from eviction; break stays moonlit', () => {
+  const dry = computeSoundMix({ progress: 0, mode: 'focus', status: 'running', weather: 'rain' });
+  const filled = computeSoundMix({ progress: 0.25, mode: 'focus', status: 'running', weather: 'rain' });
+  const lateWet = computeSoundMix({ progress: 0.58, mode: 'focus', status: 'running', weather: 'rain' });
+  const brk = computeSoundMix({ progress: 1, mode: 'break', status: 'running', weather: 'rain' });
+
+  assert.ok(dry.beds['rain-soft'] >= 0.35, `dry rain-soft too quiet: ${dry.beds['rain-soft']}`);
+  assert.equal(dry.beds['rain-water'], 0);
+
+  assert.ok(filled.beds['rain-soft'] >= 0.35, `filled rain-soft too quiet: ${filled.beds['rain-soft']}`);
+  assert.ok(filled.beds['rain-water'] >= 0.22, `filled rain-water too quiet: ${filled.beds['rain-water']}`);
+
+  // Even as rain fades toward sunrise at 58%, rain-water stays protected while rain is falling
+  assert.ok(lateWet.beds['rain-soft'] > 0);
+  assert.ok(lateWet.beds['rain-water'] > 0, 'rain-water must not be evicted by reeds-shore while raining');
+
+  // Break mode must NOT restart morning rain — preserve serene moonlit lake & crickets
+  assert.equal(brk.beds['rain-soft'], 0);
+  assert.equal(brk.beds['rain-water'], 0);
+  assert.ok(brk.beds['water-flow'] > 0.2);
+  assert.ok(brk.beds['insects-evening'] > 0.15);
+  assert.equal(brk.birdWeight, 0);
 });
 
 test('pause hushes beds and completed settles below running level', () => {

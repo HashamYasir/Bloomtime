@@ -181,7 +181,7 @@ export interface GardenGrowthState {
   streamFlow: number;
   tributaryFlow: number;
   waterfallFlow: number;
-  /** Rain density & speed multiplier [1..0] slowing smoothly as sun rises (18%->72%) */
+  /** Rain density & speed multiplier [1..0] easing gently as sun rises (24%->70%) */
   rainPresence: number;
   /** Calm human-readable world stage name */
   stageName: string;
@@ -189,12 +189,12 @@ export interface GardenGrowthState {
 
 /**
  * Shared weather-clearing curve for rainy sessions:
- * holds steady in overcast dawn (0-24%), then eases gently to 0 by 78%
- * as the rising sun clears the valley mist.
+ * holds steady in overcast dawn (0-24%), lightens gradually through sunrise & mist (25-55%),
+ * and fades out cleanly by 70% into the sunny after-rain garden.
  */
 export function computeRainPresence(rawProgress: number): number {
   const p = clampProgress(rawProgress);
-  return 1 - growth(p, 0.24, 0.78);
+  return 1 - growth(p, 0.24, 0.70);
 }
 
 export function getStageName(progress: number): string {

@@ -50,7 +50,9 @@ class SceneErrorBoundary extends Component<
 
 function LiveSvgFallback() {
   const progress = useBloomStore((s) => s.gardenProgress);
-  return <SvgGardenFallback progress={progress} />;
+  const weather = useBloomStore((s) => s.weather);
+  const mode = useBloomStore((s) => s.mode);
+  return <SvgGardenFallback progress={progress} weather={mode === 'break' ? 'clear' : weather} />;
 }
 
 export function GardenCanvas({

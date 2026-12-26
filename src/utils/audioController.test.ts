@@ -348,3 +348,70 @@ test('wildlife birds space naturally without immediate repeats and reconcile dro
   assert.equal(ctrl.stats.birdPlays, before);
   ctrl.dispose();
 });
+
+test('playWaterDrop respects mute, preview, cooldown, no stacking, no repeat, and clamps pan', () => {
+  const clock = new FakeClock();
+  const { adapter, records } = makeFakeAdapter(true);
+  let seq = 0;
+  const rng = () => [0.1, 0.4, 0.9, 0.2, 0.7][seq++ % 5];
+  const ctrl = new BloomAudioController({ adapter, clock, rng });
+
+  // Muted -> blocked
+  assert.equal(ctrl.playWaterDrop(0.2, 1.0), false);
+  assert.equal(records.length, 0);
+
+  // Enable and play first drop with extreme pan -> clamped to [-0.38, 0.38]
+  ctrl.setEnabled(true, { progress: 0.6, mode: 'focus', status: 'running', weather: 'clear' });
+  clock.advance(2000);
+  assert.equal(ctrl.playWaterDrop(2.0, 1.0), true);
+  const played1 = records.find((r) => r.src[0].includes('water-drop-') && r.plays > 0)!;
+  assert.ok(played1);
+  assert.equal(played1.pan, 0.38);
+
+  // Immediate spam inside cooldown -> blocked
+  clock.advance(500);
+  assert.equal(ctrl.playWaterDrop(-0.2, 1.0), false);
+
+  // Past cooldown while first voice is still ringing -> no stacking
+  clock.advance(1500);
+  assert.equal(ctrl.playWaterDrop(-0.2, 1.0), false);
+
+  // End first voice -> plays next, must differ from first variation
+  played1.handlers.onend();
+  assert.equal(ctrl.playWaterDrop(-3.0, 0.8), true);
+  const played2 = records.find((r) => r.src[0].includes('water-drop-') && r !== played1 && r.plays > 0)!;
+  assert.ok(played2);
+  assert.equal(played2.pan, -0.38);
+  assert.equal(ctrl.stats.waterDropPlays, 2);
+
+  // Preview mode always blocked
+  const prevCtrl = new BloomAudioController({ adapter, clock, isPreviewMode: () => true });
+  assert.equal(prevCtrl.playWaterDrop(0, 1), false);
+
+  ctrl.dispose();
+  prevCtrl.dispose();
+});
+
+test('1-minute rainy focus sessions preload rain + birds early and schedule birdsong inside 60s', () => {
+  const clock = new FakeClock();
+  const { adapter, records } = makeFakeAdapter(true);
+  const ctrl = new BloomAudioController({ adapter, clock, rng: () => 0.1 });
+
+  ctrl.setEnabled(true, {
+    progress: 0.45,
+    mode: 'focus',
+    status: 'running',
+    weather: 'rain',
+    durationMinutes: 1,
+    sessionKey: 'short-1m',
+  });
+
+  // Advance 25s across a 1-minute session (after preload + short-scaled bird timer ~8-19s)
+  clock.advance(25_000);
+  assert.ok(records.some((r) => r.src[0].includes('rain-soft')), 'rain-soft must load immediately');
+  assert.ok(records.some((r) => r.src[0].includes('bird-distant-')), 'bird calls preloaded');
+  assert.ok(ctrl.stats.birdPlays >= 1, `expected birdsong inside 25s of 1m session, got ${ctrl.stats.birdPlays}`);
+
+  ctrl.dispose();
+});
+

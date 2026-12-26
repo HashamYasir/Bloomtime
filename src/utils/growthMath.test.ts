@@ -126,17 +126,19 @@ test('computePlantProgress staggers stem, leaves, and bloom cleanly', () => {
   assert.equal(end.bloom, 1);
 });
 
-test('computeRainPresence slows smoothly and clears completely as sun rises', () => {
+test('computeRainPresence holds steady in dawn rain and clears cleanly by 70% after sunrise', () => {
   assert.equal(computeRainPresence(0), 1);
   assert.equal(computeRainPresence(0.24), 1);
-  assert.equal(computeRainPresence(0.78), 0);
+  assert.ok(computeRainPresence(0.45) > 0.45 && computeRainPresence(0.45) < 0.70, 'gentle drizzle coexists with rising sun');
+  assert.ok(computeRainPresence(0.55) > 0.10 && computeRainPresence(0.55) < 0.30, 'final mist clearing');
+  assert.equal(computeRainPresence(0.70), 0);
   assert.equal(computeRainPresence(1), 0);
 
   let prev = computeRainPresence(0);
   for (let i = 1; i <= 100; i++) {
     const cur = computeRainPresence(i / 100);
     assert.ok(cur <= prev, `rainPresence must never rise back up at p=${i / 100}`);
-    assert.ok(prev - cur < 0.04, `rainPresence step must remain smooth at p=${i / 100}`);
+    assert.ok(prev - cur < 0.05, `rainPresence step must remain smooth at p=${i / 100}`);
     prev = cur;
   }
 });

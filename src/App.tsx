@@ -1,8 +1,11 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SvgGardenFallback } from './components/SvgGardenFallback';
 import { TopBar } from './components/TopBar';
 import { ControlDock } from './components/ControlDock';
 import { CompletionPanel } from './components/CompletionPanel';
+import { GardenPreview } from './components/GardenPreview';
+import { PlayfulReminder } from './components/PlayfulReminder';
+import { useFocusReminders } from './hooks/useFocusReminders';
 
 const LazyGardenCanvas = lazy(() =>
   import('./scene/GardenCanvas').then((m) => ({ default: m.GardenCanvas })),
@@ -16,6 +19,7 @@ import {
   formatCountdown,
 } from './utils/timerMath';
 import { DEV_PREVIEW_CONFIG } from './utils/previewConfig';
+import { isSoftwareGl, resolveQualityTier } from './utils/detectSoftwareGl';
 import { computeMood } from './scene/mood';
 
 const DEFAULT_TITLE = 'Bloomtime — 3D Japanese Garden Focus Timer';
@@ -41,6 +45,8 @@ export function App() {
   const weather = useBloomStore((s) => s.weather);
   const breakDurationMinutes = useBloomStore((s) => s.breakDurationMinutes);
   const notificationsEnabled = useBloomStore((s) => s.notificationsEnabled);
+  const remindersEnabled = useBloomStore((s) => s.remindersEnabled);
+  const reminderFrequency = useBloomStore((s) => s.reminderFrequency);
   const muted = useBloomStore((s) => s.muted);
   const reducedMotion = useBloomStore((s) => s.reducedMotion);
   const qualityMode = useBloomStore((s) => s.qualityMode);
@@ -71,12 +77,38 @@ export function App() {
   const growAnotherGarden = useBloomStore((s) => s.growAnotherGarden);
   const toggleMute = useBloomStore((s) => s.toggleMute);
   const toggleReducedMotion = useBloomStore((s) => s.toggleReducedMotion);
+  const toggleReminders = useBloomStore((s) => s.toggleReminders);
+  const setReminderFrequency = useBloomStore((s) => s.setReminderFrequency);
   const toggleControlsHidden = useBloomStore((s) => s.toggleControlsHidden);
   const setFullscreen = useBloomStore((s) => s.setFullscreen);
   const tick = useBloomStore((s) => s.tick);
   const persistSnapshot = useBloomStore((s) => s.persistSnapshot);
 
   const completedSteps = countCompletedSteps(focusPath);
+  const [viewportWidth, setViewportWidth] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1280,
+  );
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  const resolvedQuality = useMemo(
+    () => resolveQualityTier(qualityMode, isSoftwareGl(), viewportWidth),
+    [qualityMode, viewportWidth],
+  );
+  const activeReminder = useFocusReminders({
+    remindersEnabled,
+    reminderFrequency,
+    mode,
+    status,
+    durationMinutes,
+    durationMs,
+    elapsedMs,
+    gardenSeed,
+    settingsOpen,
+    customOpen,
+  });
   const prevStatusRef = useRef(status);
   const [finaleActive, setFinaleActive] = useState(false);
   const [idleFaded, setIdleFaded] = useState(false);
@@ -142,15 +174,21 @@ export function App() {
   }, [gardenProgress, mode, status, weather, durationMinutes]);
 
   // Subtle sky-tinted frosted surface variables that shift calmly from dawn pearl -> dusk peach
+  const lastSurfaceHexRef = useRef<string>('');
   useEffect(() => {
     const root = document.documentElement.style;
     if (mode === 'break') {
-      root.removeProperty('--surface-bg');
-      root.removeProperty('--surface-subtle-bg');
-      root.removeProperty('--surface-border');
+      if (lastSurfaceHexRef.current !== 'break') {
+        lastSurfaceHexRef.current = 'break';
+        root.removeProperty('--surface-bg');
+        root.removeProperty('--surface-subtle-bg');
+        root.removeProperty('--surface-border');
+      }
       return;
     }
     const m = computeMood(gardenProgress);
+    if (lastSurfaceHexRef.current === m.skyHorizon) return;
+    lastSurfaceHexRef.current = m.skyHorizon;
     root.setProperty('--surface-bg', hexToRgba(m.skyHorizon, 0.8));
     root.setProperty('--surface-subtle-bg', hexToRgba(m.skyHorizon, 0.68));
     root.setProperty('--surface-border', 'rgba(255, 252, 245, 0.56)');
@@ -365,7 +403,13 @@ export function App() {
     <main className="relative h-full w-full overflow-hidden bg-[#9DA9B6] text-[#2C3A2E]">
       <h1 className="sr-only">Bloomtime — 3D Focus Timer and Japanese Sanctuary Valley</h1>
 
-      <Suspense fallback={<div className="absolute inset-0"><SvgGardenFallback progress={gardenProgress} /></div>}>
+      <Suspense
+        fallback={
+          <div className="absolute inset-0">
+            <SvgGardenFallback progress={gardenProgress} weather={mode === 'break' ? 'clear' : weather} />
+          </div>
+        }
+      >
         <LazyGardenCanvas
           gardenSeed={gardenSeed}
           completedCount={completedCount}
@@ -388,6 +432,8 @@ export function App() {
             qualityMode={qualityMode}
             breakDurationMinutes={breakDurationMinutes}
             notificationsEnabled={notificationsEnabled}
+            remindersEnabled={remindersEnabled}
+            reminderFrequency={reminderFrequency}
             postcardBusy={postcardBusy}
             settingsOpen={settingsOpen}
             isFullscreen={isFullscreen}
@@ -395,6 +441,8 @@ export function App() {
             idleFaded={idleFaded && status === 'running'}
             onToggleMute={toggleMute}
             onToggleReducedMotion={toggleReducedMotion}
+            onToggleReminders={toggleReminders}
+            onSelectReminderFrequency={setReminderFrequency}
             onSelectQualityMode={setQualityMode}
             onSelectBreakDuration={setBreakDuration}
             onToggleNotifications={handleToggleNotifications}
@@ -444,6 +492,19 @@ export function App() {
             />
           )}
 
+          <GardenPreview
+            gardenProgress={gardenProgress}
+            gardenSeed={gardenSeed}
+            status={status}
+            isBreakMode={mode === 'break'}
+            weather={weather}
+            quality={resolvedQuality}
+            controlsHidden={controlsHidden}
+            settingsOpen={settingsOpen}
+            idleFaded={idleFaded}
+            reducedMotion={reducedMotion}
+          />
+
           {/* Single understated footer credit; fades out during active focus and hides in UI-free views */}
           {!controlsHidden && (
             <footer
@@ -467,6 +528,10 @@ export function App() {
             </footer>
           )}
         </>
+      )}
+
+      {!capturingPostcard && (!DEV_PREVIEW_CONFIG || DEV_PREVIEW_CONFIG.showUi) && (
+        <PlayfulReminder toast={activeReminder} reducedMotion={reducedMotion} />
       )}
     </main>
   );

@@ -916,12 +916,23 @@ export function GardenFlora({
     }
   }, [layout]);
 
+  const lastFloraTintRef = useRef('');
+  const lastFloraUpdateRef = useRef(-1);
+  const lastFloraPRef = useRef(-1);
+
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
     const p = growthRef.current;
-    const m = computeMood(p);
+    const minInterval = quality === 'low' ? 0.06 : 0.033;
+    if (Math.abs(p - lastFloraPRef.current) < 0.001 && t - lastFloraUpdateRef.current < minInterval) {
+      return;
+    }
+    lastFloraUpdateRef.current = t;
+    lastFloraPRef.current = p;
 
-    if (grassMatRef.current) {
+    const m = computeMood(p);
+    if (grassMatRef.current && lastFloraTintRef.current !== m.grassTint) {
+      lastFloraTintRef.current = m.grassTint;
       grassMatRef.current.color.set(m.grassTint);
     }
 

@@ -5,6 +5,11 @@ import { QualityTier } from '../utils/detectSoftwareGl';
 import { WeatherMode } from '../utils/timerMath';
 import { computeGardenGrowth, computeRainPresence, hash01 } from '../utils/growthMath';
 import { POND_CENTER, POND_RX, POND_RZ, computeWaterSurfaceY } from './terrain';
+import {
+  BREAK_RAIN_PRESENCE,
+  computeRainVisualEnvelope,
+  getWeatherQualityConfig,
+} from './weatherConfig';
 
 interface WeatherFXProps {
   weather: WeatherMode;
@@ -17,9 +22,48 @@ interface WeatherFXProps {
 const _dummy = new THREE.Object3D();
 
 /**
+ * Generates a delicate vertically tapered streak texture so raindrops look like
+ * soft, translucent falling ribbons rather than hard-edged rectangles.
+ */
+function createRainStreakTexture(): THREE.CanvasTexture {
+  const w = 8;
+  const h = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0.0, 'rgba(255,255,255,0)');
+  grad.addColorStop(0.18, 'rgba(255,255,255,0.28)');
+  grad.addColorStop(0.56, 'rgba(255,255,255,0.92)');
+  grad.addColorStop(0.86, 'rgba(255,255,255,1.0)');
+  grad.addColorStop(1.0, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Soft horizontal feathering so thin streaks resist sub-pixel aliasing
+  ctx.globalCompositeOperation = 'destination-in';
+  const hGrad = ctx.createLinearGradient(0, 0, w, 0);
+  hGrad.addColorStop(0.0, 'rgba(255,255,255,0.12)');
+  hGrad.addColorStop(0.32, 'rgba(255,255,255,0.92)');
+  hGrad.addColorStop(0.5, 'rgba(255,255,255,1.0)');
+  hGrad.addColorStop(0.68, 'rgba(255,255,255,0.92)');
+  hGrad.addColorStop(1.0, 'rgba(255,255,255,0.12)');
+  ctx.fillStyle = hGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
  * Calm per-session weather layer:
  * - 'clear': none
- * - 'rain': gentle diagonal translucent streaks + concentric pond rain ripples
+ * - 'rain': soft feathered diagonal translucent streaks with natural speed,
+ *   width, length, and gentle wind variation + concentric pond rain ripples
  *   that gradually slow down, thin out, and clear as the sun rises
  * - 'snow': gentle drifting snowflakes across the valley
  */
@@ -38,32 +82,46 @@ export function WeatherFX({
   const rainPhaseRef = useRef(0);
   const ripplePhaseRef = useRef(0);
 
-  const rainCount = quality === 'low' ? 110 : quality === 'medium' ? 190 : 280;
-  const snowCount = quality === 'low' ? 85 : quality === 'medium' ? 145 : 220;
-  const rippleCount = quality === 'low' ? 4 : 8;
+  const { rainCount, snowCount, rippleCount } = getWeatherQualityConfig(quality);
 
-  const rainGeo = useMemo(() => new THREE.PlaneGeometry(0.014, 0.56), []);
+  const rainGeo = useMemo(() => new THREE.PlaneGeometry(1, 1), []);
+  const rainTex = useMemo(() => createRainStreakTexture(), []);
   const snowGeo = useMemo(() => new THREE.SphereGeometry(0.026, 6, 5), []);
-  const ringGeo = useMemo(() => new THREE.RingGeometry(0.75, 0.94, 24), []);
+  const ringGeo = useMemo(() => new THREE.RingGeometry(0.72, 0.94, 24), []);
 
   useEffect(() => {
     return () => {
       rainGeo.dispose();
+      rainTex.dispose();
       snowGeo.dispose();
       ringGeo.dispose();
     };
-  }, [rainGeo, snowGeo, ringGeo]);
+  }, [rainGeo, rainTex, snowGeo, ringGeo]);
 
   const rainSeeds = useMemo(
     () =>
-      Array.from({ length: rainCount }, (_, i) => ({
-        x: (((i * 73) % 1000) / 1000 - 0.5) * 28,
-        z: (((i * 197) % 1000) / 1000 - 0.5) * 22 - 2,
-        yOff: (((i * 313) % 1000) / 1000) * 14,
-        speed: 8.5 + (i % 7) * 0.9,
-        // Staggered fade threshold so individual drops vanish gradually as rain clears
-        fadeAt: hash01(i * 19.37 + 7.1) * 0.88,
-      })),
+      Array.from({ length: rainCount }, (_, i) => {
+        const h1 = hash01(i * 12.9898 + 1.7);
+        const h2 = hash01(i * 78.233 + 3.1);
+        const h3 = hash01(i * 45.164 + 5.3);
+        const h4 = hash01(i * 93.719 + 8.9);
+        const depthBias = h2 < 0.78 ? h2 / 0.78 : (h2 - 0.78) / 0.22;
+        // Favor midground band across pagoda, bridge, lake, and trees; stay >= 5.3m from camera
+        const z = h2 < 0.78 ? -8.5 + depthBias * 16.5 : -12.5 + depthBias * 4.5;
+        const speed = 9.2 + h3 * 4.8;
+        return {
+          x: (h1 - 0.5) * 24,
+          z,
+          yOff: h4 * 11,
+          speed,
+          width: 0.017 + h3 * 0.008,
+          length: 0.52 + h4 * 0.54,
+          // Gentle individual slant variation so streaks never look stamped in parallel
+          slantJitter: (hash01(i * 27.13 + 4.2) - 0.5) * 0.035,
+          // Staggered fade threshold so individual drops thin gracefully into drizzle
+          fadeAt: hash01(i * 19.37 + 7.1) * 0.80,
+        };
+      }),
     [rainCount],
   );
 
@@ -84,48 +142,52 @@ export function WeatherFX({
     () =>
       Array.from({ length: rippleCount }, (_, i) => {
         const ang = (i / rippleCount) * Math.PI * 2 + 0.5;
-        const rad = 0.22 + ((i * 37) % 100) / 100 * 0.58;
+        const rad = 0.20 + hash01(i * 37.3 + 2.1) * 0.60;
         return {
           x: POND_CENTER[0] + Math.cos(ang) * POND_RX * rad,
           z: POND_CENTER[1] + Math.sin(ang) * POND_RZ * rad,
-          period: 1.8 + (i % 4) * 0.35,
-          phase: i * 0.7,
-          fadeAt: hash01(i * 31.1 + 3.4) * 0.7,
+          period: 1.55 + (i % 4) * 0.32,
+          phase: i * 0.58,
+          fadeAt: hash01(i * 31.1 + 3.4) * 0.68,
         };
       }),
     [rippleCount],
   );
 
   useFrame(({ clock }, rawDelta) => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const dt = Math.min(rawDelta, 0.1);
     const t = clock.getElapsedTime();
     const p = growthRef.current;
     const g = computeGardenGrowth(p);
-    const rainPresence = isBreakMode ? 0.72 : computeRainPresence(p);
+    const rainPresence = isBreakMode ? BREAK_RAIN_PRESENCE : computeRainPresence(p);
+    const env = computeRainVisualEnvelope(rainPresence, isBreakMode);
     const wetPond = isBreakMode || g.pondFill > 0.08;
-    const liveWaterY = computeWaterSurfaceY(isBreakMode ? 1 : g.pondFill) + 0.015;
+    const liveWaterY = computeWaterSurfaceY(isBreakMode ? 1 : g.pondFill) + 0.016;
 
-    if (weather === 'rain') {
+    if (weather === 'rain' && !isBreakMode) {
       // Smoothly decelerate integrated fall phase so drops never snap backwards
-      const rainSpeedMul = (reducedMotion ? 0.42 : 1) * (0.28 + 0.72 * rainPresence);
-      const rippleSpeedMul = (reducedMotion ? 0.36 : 1) * (0.38 + 0.62 * rainPresence);
+      const rainSpeedMul = (reducedMotion ? 0.42 : 1) * env.speedScale;
+      const rippleSpeedMul = (reducedMotion ? 0.36 : 1) * (0.42 + 0.58 * rainPresence);
       rainPhaseRef.current += dt * rainSpeedMul;
       ripplePhaseRef.current += dt * rippleSpeedMul;
     }
 
-    if (weather === 'rain' && rainMeshRef.current && rainMatRef.current) {
-      const visibleRain = rainPresence > 0.005;
-      rainMeshRef.current.visible = visibleRain;
-      if (visibleRain) {
-        const baseOpacity = isBreakMode ? 0.32 : 0.32;
-        rainMatRef.current.opacity = baseOpacity * Math.pow(rainPresence, 0.78);
-        const dropLenMul = 0.42 + 0.58 * rainPresence;
-        const slant = -0.09 * (0.45 + 0.55 * rainPresence);
+    if (weather === 'rain' && !isBreakMode && rainMeshRef.current && rainMatRef.current) {
+      rainMeshRef.current.visible = env.visible;
+      if (env.visible) {
+        rainMatRef.current.opacity = env.opacity;
+        // Slow, peaceful wind breeze shifting diagonal angle gently (never stormy)
+        const breeze = reducedMotion ? 0 : Math.sin(t * 0.28) * 0.022 + Math.cos(t * 0.17) * 0.012;
+        const baseSlant = env.slantBase + breeze;
+        const driftSlope = -baseSlant * 0.92;
 
         for (let i = 0; i < rainSeeds.length; i++) {
           const r = rainSeeds[i];
-          // Individual drops thin out gracefully into light drizzle before clearing completely
-          const dropFade = Math.min(1, Math.max(0, (rainPresence - r.fadeAt) / Math.max(0.12, 1 - r.fadeAt)));
+          const dropFade = Math.min(
+            1,
+            Math.max(0, (rainPresence - r.fadeAt) / Math.max(0.14, 1 - r.fadeAt)),
+          );
           if (dropFade <= 0.01) {
             _dummy.position.set(0, -50, 0);
             _dummy.scale.setScalar(0.0001);
@@ -133,11 +195,15 @@ export function WeatherFX({
             rainMeshRef.current.setMatrixAt(i, _dummy.matrix);
             continue;
           }
-          const y = (((r.yOff - rainPhaseRef.current * r.speed) % 14) + 14) % 14 - 0.5;
-          const x = r.x - (13.5 - y) * 0.08 * (0.5 + 0.5 * rainPresence);
+          const y = (((r.yOff - rainPhaseRef.current * r.speed) % 11) + 11) % 11 - 0.5;
+          const x = r.x - (10.5 - y) * driftSlope;
           _dummy.position.set(x, y, r.z);
-          _dummy.rotation.set(0, 0, slant);
-          _dummy.scale.set(0.65 + 0.35 * dropFade, dropLenMul * (0.35 + 0.65 * dropFade), 1);
+          _dummy.rotation.set(0, 0, baseSlant + r.slantJitter);
+          _dummy.scale.set(
+            r.width * (0.72 + 0.28 * dropFade),
+            r.length * env.lengthScale * (0.48 + 0.52 * dropFade),
+            1,
+          );
           _dummy.updateMatrix();
           rainMeshRef.current.setMatrixAt(i, _dummy.matrix);
         }
@@ -145,13 +211,17 @@ export function WeatherFX({
       }
     }
 
-    if (weather === 'rain') {
+    if (weather === 'rain' && !isBreakMode) {
+      const fillFade = Math.min(1, g.pondFill * 1.45);
       for (let i = 0; i < rippleSeeds.length; i++) {
         const mesh = rippleMeshRefs.current[i];
         const mat = rippleMatRefs.current[i];
         if (!mesh || !mat) continue;
         const rs = rippleSeeds[i];
-        const localRain = Math.min(1, Math.max(0, (rainPresence - rs.fadeAt) / Math.max(0.2, 1 - rs.fadeAt)));
+        const localRain = Math.min(
+          1,
+          Math.max(0, (rainPresence - rs.fadeAt) / Math.max(0.2, 1 - rs.fadeAt)),
+        );
         if (!wetPond || localRain <= 0.01) {
           mesh.visible = false;
           continue;
@@ -160,12 +230,8 @@ export function WeatherFX({
         const u = cycle / rs.period;
         mesh.visible = true;
         mesh.position.set(rs.x, liveWaterY, rs.z);
-        mesh.scale.setScalar((0.06 + u * 0.42) * (0.65 + 0.35 * localRain));
-        mat.opacity =
-          (1 - u) *
-          0.44 *
-          localRain *
-          (isBreakMode ? 0.85 : Math.min(1, g.pondFill * 1.4));
+        mesh.scale.setScalar((0.06 + u * 0.46) * (0.68 + 0.32 * localRain));
+        mat.opacity = (1 - u) * env.rippleOpacityScale * localRain * fillFade;
       }
     }
 
@@ -186,18 +252,24 @@ export function WeatherFX({
     }
   });
 
-  if (weather === 'clear') return null;
+  if (weather === 'clear' || (isBreakMode && weather === 'rain')) return null;
 
   return (
     <group name={`weather-fx-${weather}`}>
       {weather === 'rain' && (
         <>
-          <instancedMesh ref={rainMeshRef} args={[rainGeo, undefined, rainCount]} frustumCulled={false}>
+          <instancedMesh
+            ref={rainMeshRef}
+            args={[rainGeo, undefined, rainCount]}
+            frustumCulled={false}
+            renderOrder={4}
+          >
             <meshBasicMaterial
               ref={rainMatRef}
-              color={isBreakMode ? '#B7CBE8' : '#DCE7EE'}
+              map={rainTex}
+              color={isBreakMode ? '#C4DCF6' : '#EDF4FA'}
               transparent
-              opacity={isBreakMode ? 0.32 : 0.32}
+              opacity={isBreakMode ? 0.48 : 0.52}
               depthWrite={false}
               side={THREE.DoubleSide}
             />
@@ -217,7 +289,7 @@ export function WeatherFX({
                 ref={(el) => {
                   rippleMatRefs.current[i] = el;
                 }}
-                color={isBreakMode ? '#BFD4F0' : '#E6F2F4'}
+                color={isBreakMode ? '#C8DCF6' : '#EEF6F8'}
                 transparent
                 opacity={0}
                 depthWrite={false}

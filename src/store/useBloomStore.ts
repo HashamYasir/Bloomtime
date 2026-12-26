@@ -4,6 +4,7 @@ import { QualityMode } from '../utils/detectSoftwareGl';
 import {
   DEFAULT_BREAK_MINUTES,
   DEFAULT_FOCUS_MINUTES,
+  DEFAULT_FOCUS_WEATHER,
   FocusPathData,
   MAX_FOCUS_STEPS,
   PersistedSession,
@@ -15,12 +16,55 @@ import {
   createEmptyFocusPath,
   deserializeSession,
   minutesToMs,
-  pickWeatherForSeed,
 } from '../utils/timerMath';
 
 import { DEV_PREVIEW_CONFIG } from '../utils/previewConfig';
+import type { ReminderFrequency } from '../utils/reminderLogic';
 
 const STORAGE_KEY = 'bloomtime.session.v1';
+const REMINDERS_STORAGE_KEY = 'bloomtime.reminders.enabled';
+const REMINDER_FREQ_STORAGE_KEY = 'bloomtime.reminders.frequency';
+
+function readRemindersPref(): boolean {
+  if (DEV_PREVIEW_CONFIG || typeof window === 'undefined') return true;
+  try {
+    const raw = window.localStorage.getItem(REMINDERS_STORAGE_KEY);
+    if (raw === '0') return false;
+    if (raw === '1') return true;
+  } catch {
+    // ignore storage access issues
+  }
+  return true;
+}
+
+function writeRemindersPref(enabled: boolean): void {
+  if (DEV_PREVIEW_CONFIG || typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(REMINDERS_STORAGE_KEY, enabled ? '1' : '0');
+  } catch {
+    // ignore quota or privacy mode errors
+  }
+}
+
+function readReminderFrequencyPref(): ReminderFrequency {
+  if (DEV_PREVIEW_CONFIG || typeof window === 'undefined') return 'balanced';
+  try {
+    const raw = window.localStorage.getItem(REMINDER_FREQ_STORAGE_KEY);
+    if (raw === 'rare' || raw === 'balanced' || raw === 'frequent') return raw;
+  } catch {
+    // ignore storage access issues
+  }
+  return 'balanced';
+}
+
+function writeReminderFrequencyPref(freq: ReminderFrequency): void {
+  if (DEV_PREVIEW_CONFIG || typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(REMINDER_FREQ_STORAGE_KEY, freq);
+  } catch {
+    // ignore quota or privacy mode errors
+  }
+}
 
 function readStorage(): PersistedSession | null {
   if (DEV_PREVIEW_CONFIG || typeof window === 'undefined') return null;
@@ -82,6 +126,8 @@ export interface BloomState {
   weather: WeatherMode;
   breakDurationMinutes: number;
   notificationsEnabled: boolean;
+  remindersEnabled: boolean;
+  reminderFrequency: ReminderFrequency;
 
   setDuration: (minutes: number) => void;
   setBreakDuration: (minutes: 5 | 10 | 15) => void;
@@ -103,6 +149,8 @@ export interface BloomState {
   growAnotherGarden: () => void;
   toggleMute: () => void;
   toggleReducedMotion: () => void;
+  toggleReminders: () => void;
+  setReminderFrequency: (frequency: ReminderFrequency) => void;
   toggleControlsHidden: () => void;
   setFullscreen: (value: boolean) => void;
   tick: () => void;
@@ -139,6 +187,13 @@ const initialGardenProgress = DEV_PREVIEW_CONFIG
     : initialStatus === 'completed'
       ? 1
       : computeProgress(initialElapsedMs, initialDurationMs);
+const initialWeather: WeatherMode = DEV_PREVIEW_CONFIG
+  ? DEV_PREVIEW_CONFIG.weather
+  : saved &&
+      (saved.status === 'running' || saved.status === 'paused' || saved.status === 'completed') &&
+      saved.weather
+    ? saved.weather
+    : DEFAULT_FOCUS_WEATHER;
 
 export const useBloomStore = create<BloomState>((set, get) => {
   const persist = (overrides?: Partial<PersistedSession>) => {
@@ -210,9 +265,11 @@ export const useBloomStore = create<BloomState>((set, get) => {
     isFullscreen: false,
     customOpen: false,
     focusPath: saved?.focusPath ?? createEmptyFocusPath(),
-    weather: DEV_PREVIEW_CONFIG?.weather ?? saved?.weather ?? pickWeatherForSeed(saved?.gardenSeed ?? 108),
+    weather: initialWeather,
     breakDurationMinutes: saved?.breakDurationMinutes ?? DEFAULT_BREAK_MINUTES,
     notificationsEnabled: DEV_PREVIEW_CONFIG ? false : (saved?.notificationsEnabled ?? false),
+    remindersEnabled: readRemindersPref(),
+    reminderFrequency: readReminderFrequencyPref(),
 
     setDuration: (minutes: number) => {
       const clamped = Math.max(1, Math.min(180, Math.round(minutes)));
@@ -226,9 +283,17 @@ export const useBloomStore = create<BloomState>((set, get) => {
         runStartedAtMs: null,
         elapsedMs: 0,
         gardenProgress: 0,
+        weather: DEFAULT_FOCUS_WEATHER,
         customOpen: false,
       });
-      persist({ mode: 'focus', status: 'idle', durationMinutes: clamped, durationMs, elapsedMs: 0 });
+      persist({
+        mode: 'focus',
+        status: 'idle',
+        durationMinutes: clamped,
+        durationMs,
+        elapsedMs: 0,
+        weather: DEFAULT_FOCUS_WEATHER,
+      });
     },
 
     setBreakDuration: (minutes: 5 | 10 | 15) => {
@@ -309,6 +374,7 @@ export const useBloomStore = create<BloomState>((set, get) => {
       const s = get();
       const now = Date.now();
       const nextMode: TimerMode = s.mode === 'break' ? 'break' : 'focus';
+      const nextWeather: WeatherMode = nextMode === 'focus' ? DEFAULT_FOCUS_WEATHER : s.weather;
       set({
         mode: nextMode,
         status: 'running',
@@ -316,6 +382,7 @@ export const useBloomStore = create<BloomState>((set, get) => {
         runStartedAtMs: now,
         elapsedMs: 0,
         gardenProgress: nextMode === 'break' ? 1 : 0,
+        weather: nextWeather,
         customOpen: false,
         settingsOpen: false,
         focusPathExpanded: false,
@@ -325,6 +392,7 @@ export const useBloomStore = create<BloomState>((set, get) => {
         mode: nextMode,
         status: 'running',
         progress: nextMode === 'break' ? 1 : 0,
+        weather: nextWeather,
         sessionKey: currentSessionKey,
       });
       if (!s.muted && !DEV_PREVIEW_CONFIG && !bloomAudio.isEnabled()) {
@@ -332,7 +400,7 @@ export const useBloomStore = create<BloomState>((set, get) => {
       } else {
         bloomAudio.onSessionStart(snap);
       }
-      persist({ mode: nextMode, status: 'running', elapsedMs: 0 });
+      persist({ mode: nextMode, status: 'running', elapsedMs: 0, weather: nextWeather });
     },
 
     pause: () => {
@@ -399,6 +467,7 @@ export const useBloomStore = create<BloomState>((set, get) => {
         runStartedAtMs: null,
         elapsedMs: 0,
         gardenProgress: 0,
+        weather: DEFAULT_FOCUS_WEATHER,
         controlsHidden: false,
         customOpen: false,
         focusPathExpanded: false,
@@ -410,10 +479,18 @@ export const useBloomStore = create<BloomState>((set, get) => {
           status: 'idle',
           durationMinutes: targetMin,
           progress: 0,
+          weather: DEFAULT_FOCUS_WEATHER,
           sessionKey: currentSessionKey,
         }),
       );
-      persist({ mode: 'focus', status: 'idle', durationMinutes: targetMin, durationMs: targetMs, elapsedMs: 0 });
+      persist({
+        mode: 'focus',
+        status: 'idle',
+        durationMinutes: targetMin,
+        durationMs: targetMs,
+        elapsedMs: 0,
+        weather: DEFAULT_FOCUS_WEATHER,
+      });
     },
 
     startBreak: () => {
@@ -456,7 +533,7 @@ export const useBloomStore = create<BloomState>((set, get) => {
     growAnotherGarden: () => {
       const s = get();
       const nextSeed = ((s.gardenSeed * 37 + 19) % 9973) + 11;
-      const nextWeather = pickWeatherForSeed(nextSeed);
+      const nextWeather: WeatherMode = DEFAULT_FOCUS_WEATHER;
       const nextMinutes = s.mode === 'break' ? DEFAULT_FOCUS_MINUTES : s.durationMinutes;
       const nextMs = minutesToMs(nextMinutes);
       set({
@@ -507,6 +584,17 @@ export const useBloomStore = create<BloomState>((set, get) => {
       const next = !get().reducedMotion;
       set({ reducedMotion: next });
       persist({ reducedMotion: next });
+    },
+
+    toggleReminders: () => {
+      const next = !get().remindersEnabled;
+      set({ remindersEnabled: next });
+      writeRemindersPref(next);
+    },
+
+    setReminderFrequency: (frequency: ReminderFrequency) => {
+      set({ reminderFrequency: frequency });
+      writeReminderFrequencyPref(frequency);
     },
 
     toggleControlsHidden: () => set((s) => ({ controlsHidden: !s.controlsHidden })),

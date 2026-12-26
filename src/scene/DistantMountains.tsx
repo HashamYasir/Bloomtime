@@ -165,8 +165,19 @@ export function DistantMountains({ growthRef, quality, isBreakMode = false }: Di
     };
   }, [rangeAssets]);
 
+  const lastStateRef = useRef<{ p: number; brk: boolean }>({ p: -1, brk: false });
+
   useFrame(() => {
     const p = growthRef.current;
+    if (
+      lastStateRef.current.brk === isBreakMode &&
+      Math.abs(lastStateRef.current.p - p) < 0.0005
+    ) {
+      return;
+    }
+    lastStateRef.current.p = p;
+    lastStateRef.current.brk = isBreakMode;
+
     const m = isBreakMode ? computeBreakMood() : computeMood(p);
     tmpMist.set(m.fogColor);
     tmpScatter.set(m.mountainScatter);

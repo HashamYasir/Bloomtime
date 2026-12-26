@@ -1,12 +1,23 @@
+import { computeRainPresence } from '../utils/growthMath';
+import { WeatherMode } from '../utils/timerMath';
+
 interface SvgGardenFallbackProps {
   progress: number;
+  weather?: WeatherMode;
 }
+
+const FALLBACK_RAIN_STREAKS = Array.from({ length: 18 }, (_, i) => ({
+  x: 24 + ((i * 34) % 560),
+  y: 16 + ((i * 67) % 240),
+  len: 28 + (i % 4) * 10,
+}));
 
 /**
  * Serene illustrated Lake View sanctuary fallback rendered if WebGL is unavailable.
  */
-export function SvgGardenFallback({ progress }: SvgGardenFallbackProps) {
+export function SvgGardenFallback({ progress, weather = 'rain' }: SvgGardenFallbackProps) {
   const p = Math.max(0, Math.min(1, progress));
+  const rainPresence = weather === 'rain' ? computeRainPresence(p) : 0;
   const flowers = [
     { x: 96, y: 318, c: '#F5C4D0', t: 0.08, s: 1 },
     { x: 148, y: 304, c: '#7D6CB8', t: 0.14, s: 1.05 },
@@ -86,6 +97,23 @@ export function SvgGardenFallback({ progress }: SvgGardenFallbackProps) {
             </g>
           );
         })}
+
+        {/* Soft morning mist veil & rain streaks fading cleanly as sun rises */}
+        {rainPresence > 0.02 && (
+          <g aria-hidden="true">
+            <rect width="600" height="230" fill="#DDE6EC" opacity={0.28 * rainPresence} />
+            <g
+              stroke="#EAF2F8"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+              opacity={0.42 * rainPresence}
+            >
+              {FALLBACK_RAIN_STREAKS.map((r, idx) => (
+                <line key={idx} x1={r.x} y1={r.y} x2={r.x - 5} y2={r.y + r.len} />
+              ))}
+            </g>
+          </g>
+        )}
       </svg>
     </div>
   );

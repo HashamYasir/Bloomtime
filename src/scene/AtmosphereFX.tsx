@@ -155,6 +155,7 @@ export function MistRibbons({
   useEffect(() => () => texture.dispose(), [texture]);
 
   useFrame(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const t = elapsedSecRef.current * (reducedMotion ? 0.25 : 1);
     const m = computeMood(growthRef.current);
     for (let i = 0; i < ribbons.length; i++) {

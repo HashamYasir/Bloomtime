@@ -165,6 +165,34 @@ input[type="number"] {
   animation: petal-spark 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes reminder-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes reminder-enter-fade {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.reminder-enter {
+  animation: reminder-enter 320ms ease-out both;
+}
+
+.reminder-enter-fade {
+  animation: reminder-enter-fade 280ms ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -34,7 +34,7 @@ export function getPreviewConfig(): PreviewConfig | null {
     const rawSeed = Number.parseInt(params.get('seed') ?? '108', 10);
 
     const weather: PreviewWeather =
-      weatherParam === 'rain' || weatherParam === 'snow' ? weatherParam : 'clear';
+      weatherParam === 'clear' || weatherParam === 'snow' ? weatherParam : 'rain';
     const mode: 'focus' | 'break' = modeParam === 'break' ? 'break' : 'focus';
     const cameraPreset: PreviewCameraPreset = camParam === 'finish' ? 'finish' : 'normal';
 

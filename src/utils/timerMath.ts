@@ -46,6 +46,8 @@ export const MAX_FOCUS_STEPS = 3;
 export const RUNNING_RESUME_MAX_GAP_MS = 10 * 60 * 1000;
 export const SAVE_INTERVAL_MS = 5000;
 
+export const DEFAULT_FOCUS_WEATHER: WeatherMode = 'rain';
+
 export function pickWeatherForSeed(seed: number): WeatherMode {
   const n = Math.abs(Math.floor(Number.isFinite(seed) ? seed : 108)) % 10;
   if (n <= 5) return 'clear';
@@ -261,9 +263,12 @@ export function deserializeSession(
       ? parsed.qualityMode
       : 'auto';
     const focusPath = sanitizeFocusPath(parsed.focusPath);
-    const weather: WeatherMode = isValidWeatherMode(parsed.weather)
-      ? parsed.weather
-      : pickWeatherForSeed(gardenSeed);
+    const weather: WeatherMode =
+      mode === 'focus' && restoredStatus === 'idle'
+        ? DEFAULT_FOCUS_WEATHER
+        : isValidWeatherMode(parsed.weather)
+          ? parsed.weather
+          : DEFAULT_FOCUS_WEATHER;
     const breakDurationMinutes =
       parsed.breakDurationMinutes === 5 ||
       parsed.breakDurationMinutes === 10 ||

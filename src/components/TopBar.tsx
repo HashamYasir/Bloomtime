@@ -1,5 +1,6 @@
 import { Maximize2, Minimize2, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react';
 import { QualityMode } from '../utils/detectSoftwareGl';
+import type { ReminderFrequency } from '../utils/reminderLogic';
 import { BloomLogo } from './BloomLogo';
 import { SettingsPopover } from './SettingsPopover';
 
@@ -9,6 +10,8 @@ interface TopBarProps {
   qualityMode: QualityMode;
   breakDurationMinutes: number;
   notificationsEnabled: boolean;
+  remindersEnabled: boolean;
+  reminderFrequency: ReminderFrequency;
   postcardBusy?: boolean;
   settingsOpen: boolean;
   isFullscreen: boolean;
@@ -16,6 +19,8 @@ interface TopBarProps {
   idleFaded?: boolean;
   onToggleMute: () => void;
   onToggleReducedMotion: () => void;
+  onToggleReminders: () => void;
+  onSelectReminderFrequency: (freq: ReminderFrequency) => void;
   onSelectQualityMode: (mode: QualityMode) => void;
   onSelectBreakDuration: (minutes: 5 | 10 | 15) => void;
   onToggleNotifications: () => void;
@@ -31,6 +36,8 @@ export function TopBar({
   qualityMode,
   breakDurationMinutes,
   notificationsEnabled,
+  remindersEnabled,
+  reminderFrequency,
   postcardBusy = false,
   settingsOpen,
   isFullscreen,
@@ -38,6 +45,8 @@ export function TopBar({
   idleFaded = false,
   onToggleMute,
   onToggleReducedMotion,
+  onToggleReminders,
+  onSelectReminderFrequency,
   onSelectQualityMode,
   onSelectBreakDuration,
   onToggleNotifications,
@@ -49,7 +58,9 @@ export function TopBar({
   const dimmed = controlsHidden || idleFaded;
   return (
     <header
-      className={`pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between gap-2 px-2.5 py-2 pt-[max(0.6rem,env(safe-area-inset-top))] sm:px-6 sm:py-4 [@media(max-height:520px)]:py-2 transition-opacity duration-500 ${
+      className={`pointer-events-none fixed inset-x-0 top-0 ${
+        settingsOpen ? 'z-40' : 'z-30'
+      } flex items-center justify-between gap-2 px-2.5 py-2 pt-[max(0.6rem,env(safe-area-inset-top))] sm:px-6 sm:py-4 [@media(max-height:520px)]:py-2 transition-opacity duration-500 ${
         dimmed && !settingsOpen ? 'opacity-30 hover:opacity-100 focus-within:opacity-100' : 'opacity-100'
       }`}
     >
@@ -124,9 +135,13 @@ export function TopBar({
           qualityMode={qualityMode}
           breakDurationMinutes={breakDurationMinutes}
           notificationsEnabled={notificationsEnabled}
+          remindersEnabled={remindersEnabled}
+          reminderFrequency={reminderFrequency}
           postcardBusy={postcardBusy}
           onToggleMute={onToggleMute}
           onToggleReducedMotion={onToggleReducedMotion}
+          onToggleReminders={onToggleReminders}
+          onSelectReminderFrequency={onSelectReminderFrequency}
           onSelectQualityMode={onSelectQualityMode}
           onSelectBreakDuration={onSelectBreakDuration}
           onToggleNotifications={onToggleNotifications}

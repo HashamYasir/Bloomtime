@@ -21,6 +21,8 @@ import { GardenEvents } from './GardenEvents';
 import { WeatherFX } from './WeatherFX';
 import { SunLensFlare } from './SunLensFlare';
 import { DEV_PREVIEW_CONFIG } from '../utils/previewConfig';
+import { captureGardenTopDown } from './topDownCapture';
+import { registerTopDownCaptureHandler } from '../utils/topDownBridge';
 
 import { WeatherMode } from '../utils/timerMath';
 
@@ -61,6 +63,7 @@ export function GardenScene({
   const keyLightRef = useRef<THREE.DirectionalLight>(null);
   const growthRef = useRef<number>(useBloomStore.getState().gardenProgress);
   const pollinationPulsesRef = useRef<Map<number, number>>(new Map());
+  const petalRippleQueueRef = useRef<{ x: number; z: number }[]>([]);
   const castShadow = quality !== 'low' && !isSoftGl;
   const elapsedSecRef = useRef(0);
   const finaleTimeRef = useRef(0);
@@ -158,6 +161,20 @@ export function GardenScene({
       if (exportPostcardRef) exportPostcardRef.current = null;
     };
   }, [exportPostcardRef, gl, scene, camera, size.width, size.height, invalidate]);
+
+  // Register cached orthographic top-down capture reusing the live Three.js scene
+  // (zero extra WebGL context, zero duplicated geometry, zero extra shadow maps).
+  useEffect(() => {
+    const handler = (req: Parameters<typeof captureGardenTopDown>[3]) => {
+      // captureGardenTopDown restores renderer state and immediately re-renders
+      // the main camera before returning, so no extra invalidate() pass is needed.
+      return captureGardenTopDown(gl, scene, camera, req);
+    };
+    registerTopDownCaptureHandler(handler);
+    return () => {
+      registerTopDownCaptureHandler(null);
+    };
+  }, [gl, scene, camera]);
 
   const camBaseRef = useRef({ px: 0.25, py: 4.15, pz: 16, tx: 0.15, ty: 0.72, tz: -3.9 });
   const pointerRef = useRef({ x: 0, y: 0 });
@@ -269,6 +286,15 @@ export function GardenScene({
 
   const fillLightRef = useRef<THREE.DirectionalLight>(null);
   const sunDirTmp = useMemo(() => LIGHTING_CONFIG.sunDirection.clone(), []);
+  const lastLightRef = useRef({
+    keyColor: '',
+    fillColor: '',
+    hemiSky: '',
+    hemiGround: '',
+    fogColor: '',
+    sunElev: -1,
+    brk: false,
+  });
 
   const perfRef = useRef({
     warmup: 45,
@@ -324,35 +350,54 @@ export function GardenScene({
 
     const finaleBoost = bloomBoostRef.current;
 
+    const ll = lastLightRef.current;
     if (keyLightRef.current) {
-      keyLightRef.current.color.set(m.keyColor);
-      sunDirTmp
-        .set(
-          breakActive ? -0.14 : LIGHTING_CONFIG.sunDirection.x,
-          Math.max(0.06, m.sunElevation),
-          LIGHTING_CONFIG.sunDirection.z,
-        )
-        .normalize();
-      keyLightRef.current.position.copy(sunDirTmp).multiplyScalar(LIGHTING_CONFIG.sunLightDistance);
-      keyLightRef.current.position.y += 3.2;
+      if (ll.keyColor !== m.keyColor) {
+        ll.keyColor = m.keyColor;
+        keyLightRef.current.color.set(m.keyColor);
+      }
+      if (ll.brk !== breakActive || Math.abs(ll.sunElev - m.sunElevation) > 0.0001) {
+        ll.brk = breakActive;
+        ll.sunElev = m.sunElevation;
+        sunDirTmp
+          .set(
+            breakActive ? -0.14 : LIGHTING_CONFIG.sunDirection.x,
+            Math.max(0.06, m.sunElevation),
+            LIGHTING_CONFIG.sunDirection.z,
+          )
+          .normalize();
+        keyLightRef.current.position.copy(sunDirTmp).multiplyScalar(LIGHTING_CONFIG.sunLightDistance);
+        keyLightRef.current.position.y += 3.2;
+      }
       keyLightRef.current.intensity = m.keyIntensity + finaleBoost * 0.28;
     }
     if (fillLightRef.current) {
-      fillLightRef.current.color.set(m.fillColor);
+      if (ll.fillColor !== m.fillColor) {
+        ll.fillColor = m.fillColor;
+        fillLightRef.current.color.set(m.fillColor);
+      }
       fillLightRef.current.intensity = m.fillIntensity;
     }
     if (hemiLightRef.current) {
-      hemiLightRef.current.color.set(m.hemiSky);
-      hemiLightRef.current.groundColor.set(m.hemiGround);
+      if (ll.hemiSky !== m.hemiSky) {
+        ll.hemiSky = m.hemiSky;
+        hemiLightRef.current.color.set(m.hemiSky);
+      }
+      if (ll.hemiGround !== m.hemiGround) {
+        ll.hemiGround = m.hemiGround;
+        hemiLightRef.current.groundColor.set(m.hemiGround);
+      }
       hemiLightRef.current.intensity = m.hemiIntensity;
     }
+    const fogChanged = ll.fogColor !== m.fogColor;
+    if (fogChanged) ll.fogColor = m.fogColor;
     if (scene.fog instanceof THREE.Fog) {
-      scene.fog.color.set(m.fogColor);
+      if (fogChanged) scene.fog.color.set(m.fogColor);
       const distExtra = Math.max(0, camBaseRef.current.pz - 16.5);
       scene.fog.near = m.fogNear + distExtra * 0.92;
       scene.fog.far = m.fogFar + distExtra * 1.15;
     }
-    if (bgColorRef.current) {
+    if (bgColorRef.current && fogChanged) {
       bgColorRef.current.set(m.fogColor);
     }
     gl.toneMappingExposure = m.exposure + finaleBoost * 0.08;
@@ -467,6 +512,7 @@ export function GardenScene({
         plants={layout.plants}
         growthRef={growthRef}
         pollinationPulsesRef={pollinationPulsesRef}
+        petalRippleQueueRef={petalRippleQueueRef}
         reducedMotion={reducedMotion}
         quality={quality}
         isBreakMode={isBreakMode || DEV_PREVIEW_CONFIG?.mode === 'break'}
@@ -493,6 +539,10 @@ export function GardenScene({
         reducedMotion={reducedMotion}
         castShadow={castShadow}
         isBreakMode={isBreakMode || DEV_PREVIEW_CONFIG?.mode === 'break'}
+        quality={quality}
+        weather={DEV_PREVIEW_CONFIG?.weather ?? weather}
+        gardenSeed={gardenSeed}
+        petalRippleQueueRef={petalRippleQueueRef}
       />
 
       <JapaneseVillage

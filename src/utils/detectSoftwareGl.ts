@@ -2,6 +2,36 @@ export type QualityMode = 'auto' | 'balanced' | 'low';
 export type QualityTier = 'low' | 'medium' | 'high';
 
 let cachedIsSoftwareGl: boolean | null = null;
+let cachedWebGlAvailable: boolean | null = null;
+
+function probeWebGl(): { available: boolean; software: boolean } {
+  if (cachedIsSoftwareGl !== null && cachedWebGlAvailable !== null) {
+    return { available: cachedWebGlAvailable, software: cachedIsSoftwareGl };
+  }
+  if (typeof document === 'undefined') {
+    return { available: false, software: false };
+  }
+  try {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+    if (!gl) {
+      cachedWebGlAvailable = false;
+      cachedIsSoftwareGl = true;
+      return { available: false, software: true };
+    }
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param) || '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    cachedWebGlAvailable = true;
+    cachedIsSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    return { available: true, software: cachedIsSoftwareGl };
+  } catch {
+    cachedWebGlAvailable = false;
+    cachedIsSoftwareGl = true;
+    return { available: false, software: true };
+  }
+}
 
 /**
  * Detects software WebGL rasterizers (SwiftShader, llvmpipe, softpipe, WARP)
@@ -9,39 +39,11 @@ let cachedIsSoftwareGl: boolean | null = null;
  * altering visual identity.
  */
 export function isSoftwareGl(): boolean {
-  if (cachedIsSoftwareGl !== null) return cachedIsSoftwareGl;
-  if (typeof document === 'undefined') return false;
-
-  try {
-    const canvas = document.createElement('canvas');
-    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
-    if (!gl) {
-      cachedIsSoftwareGl = true;
-      return true;
-    }
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param) || '');
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    cachedIsSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-    return cachedIsSoftwareGl;
-  } catch {
-    cachedIsSoftwareGl = true;
-    return true;
-  }
+  return probeWebGl().software;
 }
 
 export function isWebGlAvailable(): boolean {
-  if (typeof document === 'undefined') return false;
-  try {
-    const canvas = document.createElement('canvas');
-    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
-    if (!gl) return false;
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return true;
-  } catch {
-    return false;
-  }
+  return probeWebGl().available;
 }
 
 export function isValidQualityMode(value: unknown): value is QualityMode {

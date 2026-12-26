@@ -5,6 +5,7 @@ import {
   AudioAssetId,
   AudioBedId,
   BIRD_ACCENT_IDS,
+  WATER_DROP_IDS,
   resolveAudioAssetUrls,
 } from './audioManifest';
 import { COMPLETED_DUCK_MULTIPLIER, SoundMixInput, computeSoundMix } from './soundMix';
@@ -85,7 +86,7 @@ interface AssetSlot {
   fadeDurationMs: number;
   retireTimer: unknown | null;
   unloadTimer: unknown | null;
-  pendingPlay: { volume: number; epoch: number } | null;
+  pendingPlay: { volume: number; epoch: number; pan?: number } | null;
 }
 
 const DEFAULT_CLOCK: AudioClock = {
@@ -102,6 +103,7 @@ const MAX_LOAD_RETRIES = 1;
 const DEFAULT_IDLE_UNLOAD_MS = 45_000;
 const MIN_ACCENT_GAP_MS = 18_000;
 const BELL_DUCK_MS = 9_600;
+const WATER_DROP_COOLDOWN_MS = 1_650;
 const MUTE_FADE_MS = 140;
 const CONTROL_FADE_MS = 550;
 
@@ -177,6 +179,8 @@ export class BloomAudioController {
   private bellDuckTimer: unknown | null = null;
   private lastAccentAtMs = -Infinity;
   private lastBirdId: AudioAccentId | null = null;
+  private lastWaterDropId: AudioAccentId | null = null;
+  private lastWaterDropAtMs = -Infinity;
   private bellActive = false;
   private lastBellSessionKey: string | null = null;
   private unsubInterrupt: (() => void) | null = null;
@@ -187,6 +191,7 @@ export class BloomAudioController {
     milestonePlays: 0,
     birdPlays: 0,
     bambooPlays: 0,
+    waterDropPlays: 0,
     assetLoads: 0,
     loadErrors: 0,
     playErrors: 0,
@@ -385,6 +390,37 @@ export class BloomAudioController {
   }
 
   /**
+   * Plays a delicate, low-volume water drop when the user taps visible pond water.
+   * Respects mute, preview mode, bell ducking, 1.65s cooldown, single active voice,
+   * and avoids immediate repeats across the three original pond-drop variations.
+   */
+  public playWaterDrop(pan = 0, intensity = 1.0): boolean {
+    if (this.disposed || !this.enabled || this.isPreviewMode()) return false;
+    if (this.bellActive) return false;
+
+    const now = this.clock.now();
+    if (now - this.lastWaterDropAtMs < WATER_DROP_COOLDOWN_MS) return false;
+
+    // Prevent stacking if any water drop is currently ringing
+    for (const id of WATER_DROP_IDS) {
+      const s = this.slots.get(id);
+      if (s && s.soundId !== null) return false;
+    }
+
+    const candidates = WATER_DROP_IDS.filter((id) => id !== this.lastWaterDropId);
+    const pick = candidates[Math.floor(this.rng() * candidates.length)] ?? WATER_DROP_IDS[0];
+    const safePan = Math.max(-0.38, Math.min(0.38, pan));
+    const clampedIntensity = Math.max(0.2, Math.min(1.15, intensity));
+    const vol = (0.095 + this.rng() * 0.035) * clampedIntensity;
+
+    this.lastWaterDropId = pick;
+    this.lastWaterDropAtMs = now;
+    this.playOneShot(pick, vol, this.epoch, safePan);
+    this.stats.waterDropPlays++;
+    return true;
+  }
+
+  /**
    * Explicit transition helpers distinguishing start vs resume vs break vs reset.
    */
   public onSessionStart(snapshot: AudioSnapshot): void {
@@ -574,7 +610,7 @@ export class BloomAudioController {
       const pending = slot.pendingPlay;
       slot.pendingPlay = null;
       if (pending.epoch === this.epoch && this.enabled && !this.disposed && slot.howl) {
-        this.triggerOneShotNow(slot, pending.volume);
+        this.triggerOneShotNow(slot, pending.volume, pending.pan);
       }
     }
   }
@@ -743,7 +779,7 @@ export class BloomAudioController {
     }, this.idleUnloadMs);
   }
 
-  private triggerOneShotNow(slot: AssetSlot, volume: number): void {
+  private triggerOneShotNow(slot: AssetSlot, volume: number, panOverride?: number): void {
     if (!slot.howl || this.disposed || !this.enabled) return;
     const meta = AUDIO_MANIFEST[slot.id];
     if (slot.soundId !== null) {
@@ -751,42 +787,59 @@ export class BloomAudioController {
     }
     const sid = slot.howl.play();
     slot.soundId = sid;
-    slot.howl.stereo(meta.pan, sid);
+    slot.howl.stereo(panOverride !== undefined ? panOverride : meta.pan, sid);
     slot.howl.volume(volume, sid);
     slot.currentVol = volume;
     slot.fadeTargetVol = volume;
     slot.fadeDurationMs = 0;
   }
 
-  private playOneShot(id: AudioAccentId, volume: number, epochAtCall: number): void {
+  private playOneShot(id: AudioAccentId, volume: number, epochAtCall: number, panOverride?: number): void {
     if (this.disposed || !this.enabled || epochAtCall !== this.epoch) return;
     const slot = this.slots.get(id)!;
 
     if (slot.loaded && slot.howl) {
       slot.pendingPlay = null;
-      this.triggerOneShotNow(slot, volume);
+      this.triggerOneShotNow(slot, volume, panOverride);
       return;
     }
 
     // Queue pending play strictly tied to current epoch until onload finishes
-    slot.pendingPlay = { volume, epoch: epochAtCall };
+    slot.pendingPlay = { volume, epoch: epochAtCall, pan: panOverride };
     this.ensureLoaded(id, epochAtCall);
     if (slot.loaded && slot.howl && slot.pendingPlay) {
       slot.pendingPlay = null;
-      this.triggerOneShotNow(slot, volume);
+      this.triggerOneShotNow(slot, volume, panOverride);
     }
   }
 
   private schedulePreloadQueue(epochAtOptIn: number): void {
     if (this.preloadTimer !== null) this.clock.clearTimeout(this.preloadTimer);
-    // Gentle lazy preload of early-session water + stone milestone after initial opt-in
+    // Gentle lazy preload of early-session water, birds + stone milestone + gentle water drops after opt-in
     this.preloadTimer = this.clock.setTimeout(() => {
       this.preloadTimer = null;
       if (this.disposed || !this.enabled || this.epoch !== epochAtOptIn) return;
       this.ensureLoaded('water-trickle', epochAtOptIn);
       this.ensureLoaded('water-flow', epochAtOptIn);
+      this.ensureLoaded('bird-distant-1', epochAtOptIn);
+      this.ensureLoaded('bird-distant-2', epochAtOptIn);
       this.ensureLoaded('stone-milestone', epochAtOptIn);
+      this.ensureLoaded('water-drop-1', epochAtOptIn);
+      this.ensureLoaded('water-drop-2', epochAtOptIn);
+      this.ensureLoaded('water-drop-3', epochAtOptIn);
+      if (this.lastSnapshot.weather === 'rain') {
+        this.ensureLoaded('rain-soft', epochAtOptIn);
+        this.ensureLoaded('rain-water', epochAtOptIn);
+      }
     }, 1800);
+  }
+
+  private getShortSessionWildlifeScale(): number {
+    const durMin = this.lastSnapshot.durationMinutes;
+    if (typeof durMin === 'number' && Number.isFinite(durMin) && durMin > 0 && durMin <= 5) {
+      return Math.max(0.22, durMin / 5);
+    }
+    return 1;
   }
 
   private ensureWildlifeTimers(snapshot: AudioSnapshot): void {
@@ -816,7 +869,9 @@ export class BloomAudioController {
   }
 
   private startBirdTimer(schedEpoch: number): void {
-    const wait = randRange(this.rng, BIRD_MIN_MS, BIRD_MAX_MS);
+    const scale = this.getShortSessionWildlifeScale();
+    const wait = randRange(this.rng, Math.round(BIRD_MIN_MS * scale), Math.round(BIRD_MAX_MS * scale));
+    const minGapMs = Math.round(MIN_ACCENT_GAP_MS * scale);
     this.birdTimer = this.clock.setTimeout(() => {
       this.birdTimer = null;
       if (this.disposed || !this.enabled || this.epoch !== schedEpoch) return;
@@ -824,7 +879,7 @@ export class BloomAudioController {
       if (!cur.allowWildlife || cur.birdWeight <= 0.05 || this.bellActive) return;
 
       const now = this.clock.now();
-      if (now - this.lastAccentAtMs >= MIN_ACCENT_GAP_MS && this.rng() <= cur.birdWeight) {
+      if (now - this.lastAccentAtMs >= minGapMs && this.rng() <= cur.birdWeight) {
         const candidates = BIRD_ACCENT_IDS.filter((id) => id !== this.lastBirdId);
         const pick = candidates[Math.floor(this.rng() * candidates.length)] ?? BIRD_ACCENT_IDS[0];
         this.lastBirdId = pick;
@@ -837,7 +892,13 @@ export class BloomAudioController {
   }
 
   private startBambooTimer(schedEpoch: number): void {
-    const wait = randRange(this.rng, BAMBOO_MIN_MS, BAMBOO_MAX_MS);
+    const scale = this.getShortSessionWildlifeScale();
+    const wait = randRange(
+      this.rng,
+      Math.round(BAMBOO_MIN_MS * scale),
+      Math.round(BAMBOO_MAX_MS * scale),
+    );
+    const minGapMs = Math.round(MIN_ACCENT_GAP_MS * scale);
     this.bambooTimer = this.clock.setTimeout(() => {
       this.bambooTimer = null;
       if (this.disposed || !this.enabled || this.epoch !== schedEpoch) return;
@@ -845,7 +906,7 @@ export class BloomAudioController {
       if (!cur.allowWildlife || cur.bambooWeight <= 0.05 || this.bellActive) return;
 
       const now = this.clock.now();
-      if (now - this.lastAccentAtMs >= MIN_ACCENT_GAP_MS && this.rng() <= cur.bambooWeight) {
+      if (now - this.lastAccentAtMs >= minGapMs && this.rng() <= cur.bambooWeight) {
         this.lastAccentAtMs = now;
         this.playOneShot('bamboo-knock', cur.bambooGain, schedEpoch);
         this.stats.bambooPlays++;

@@ -279,6 +279,8 @@ export function TaikoBridge({
       name="taiko-bashi-bridge"
       position={[BRIDGE_ANCHOR.x, placement.deckEndY, BRIDGE_ANCHOR.z]}
       rotation={[0, BRIDGE_ANCHOR.rotY, 0]}
+      onPointerDown={(e) => e.stopPropagation()}
+      onPointerUp={(e) => e.stopPropagation()}
     >
       {/* 1. Individual beveled cedar deck planks with narrow realistic gaps */}
       <instancedMesh

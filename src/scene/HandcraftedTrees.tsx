@@ -407,13 +407,17 @@ export function HandcraftedTree({
     }
   }, [instances, fallenPetals]);
 
+  const lastCanopyTintRef = useRef('');
+
   useFrame(({ clock }) => {
     const p = growthRef.current;
     const m = computeMood(p);
     const t = clock.getElapsedTime();
 
-    if (canopyMatRef.current) {
-      canopyMatRef.current.color.set(species === 'sakura' ? m.sakuraTint : m.mapleTint);
+    const targetTint = species === 'sakura' ? m.sakuraTint : m.mapleTint;
+    if (canopyMatRef.current && lastCanopyTintRef.current !== targetTint) {
+      lastCanopyTintRef.current = targetTint;
+      canopyMatRef.current.color.set(targetTint);
     }
 
     // Update individual blossoms/leaves on smooth staggered waves (zero uniform pop!)

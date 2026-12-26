@@ -15,6 +15,9 @@ export type AudioAccentId =
   | 'bird-distant-3'
   | 'bamboo-knock'
   | 'stone-milestone'
+  | 'water-drop-1'
+  | 'water-drop-2'
+  | 'water-drop-3'
   | 'temple-bell';
 
 export type AudioAssetId = AudioBedId | AudioAccentId;
@@ -254,6 +257,51 @@ export const AUDIO_MANIFEST: Record<AudioAssetId, AudioAssetEntry> = {
     attribution: ATTRIBUTION_NOTE,
     files: ['audio/stone-milestone.webm', 'audio/stone-milestone.mp3'],
   },
+  'water-drop-1': {
+    id: 'water-drop-1',
+    category: 'accent',
+    loop: false,
+    pan: 0,
+    durationSec: 0.58,
+    webmBytes: 3448,
+    mp3Bytes: 9187,
+    preloadTier: 2,
+    description: 'Soft single pond water drop with delicate meniscus shimmer',
+    origin: ORIGIN_NOTE,
+    license: LICENSE_NOTE,
+    attribution: ATTRIBUTION_NOTE,
+    files: ['audio/water-drop-1.webm', 'audio/water-drop-1.mp3'],
+  },
+  'water-drop-2': {
+    id: 'water-drop-2',
+    category: 'accent',
+    loop: false,
+    pan: 0,
+    durationSec: 0.64,
+    webmBytes: 3818,
+    mp3Bytes: 9918,
+    preloadTier: 2,
+    description: 'Slightly deeper muted pond drop resonance',
+    origin: ORIGIN_NOTE,
+    license: LICENSE_NOTE,
+    attribution: ATTRIBUTION_NOTE,
+    files: ['audio/water-drop-2.webm', 'audio/water-drop-2.mp3'],
+  },
+  'water-drop-3': {
+    id: 'water-drop-3',
+    category: 'accent',
+    loop: false,
+    pan: 0,
+    durationSec: 0.52,
+    webmBytes: 3425,
+    mp3Bytes: 8090,
+    preloadTier: 2,
+    description: 'Light gentle surface water droplet touch',
+    origin: ORIGIN_NOTE,
+    license: LICENSE_NOTE,
+    attribution: ATTRIBUTION_NOTE,
+    files: ['audio/water-drop-3.webm', 'audio/water-drop-3.mp3'],
+  },
   'temple-bell': {
     id: 'temple-bell',
     category: 'bell',
@@ -287,6 +335,12 @@ export const BIRD_ACCENT_IDS: readonly AudioAccentId[] = [
   'bird-distant-1',
   'bird-distant-2',
   'bird-distant-3',
+];
+
+export const WATER_DROP_IDS: readonly AudioAccentId[] = [
+  'water-drop-1',
+  'water-drop-2',
+  'water-drop-3',
 ];
 
 /**

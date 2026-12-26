@@ -25,15 +25,15 @@ interface FlareGhostSpec {
 
 const FLARE_SPECS: readonly FlareGhostSpec[] = [
   // Gentle atmospheric veiling glow hugging the sun on the lens
-  { axisT: 1.0, size: 0.84, color: '#FFE0B2', opacity: 0.24, kind: 'halo' },
+  { axisT: 1.0, size: 0.86, color: '#FFE0B2', opacity: 0.28, kind: 'halo' },
   // Soft cinematic horizontal anamorphic sunlight reflection sheen
-  { axisT: 1.0, size: 1.15, color: '#FFD6A2', opacity: 0.16, kind: 'streak' },
+  { axisT: 1.0, size: 1.18, color: '#FFD6A2', opacity: 0.2, kind: 'streak' },
   // Delicate warm bokeh ghosts trailing smoothly along the optical axis
-  { axisT: 0.56, size: 0.16, color: '#FFDEA8', opacity: 0.095, kind: 'bokeh' },
-  { axisT: 0.22, size: 0.1, color: '#F5C4A8', opacity: 0.075, kind: 'ring' },
-  { axisT: -0.18, size: 0.2, color: '#E2D0DC', opacity: 0.065, kind: 'bokeh' },
-  { axisT: -0.48, size: 0.13, color: '#F5C2AC', opacity: 0.07, kind: 'bokeh' },
-  { axisT: -0.78, size: 0.24, color: '#EBC0C6', opacity: 0.055, kind: 'ring' },
+  { axisT: 0.56, size: 0.16, color: '#FFDEA8', opacity: 0.11, kind: 'bokeh' },
+  { axisT: 0.22, size: 0.1, color: '#F5C4A8', opacity: 0.085, kind: 'ring' },
+  { axisT: -0.18, size: 0.2, color: '#E2D0DC', opacity: 0.072, kind: 'bokeh' },
+  { axisT: -0.48, size: 0.13, color: '#F5C2AC', opacity: 0.075, kind: 'bokeh' },
+  { axisT: -0.78, size: 0.24, color: '#EBC0C6', opacity: 0.06, kind: 'ring' },
 ];
 
 function createSoftGlowTexture(): THREE.CanvasTexture {
@@ -180,6 +180,7 @@ export function SunLensFlare({
   }, [textures, planeGeo]);
 
   useFrame(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const grp = groupRef.current;
     if (!grp) return;
 
@@ -193,7 +194,7 @@ export function SunLensFlare({
     const rainPresence = weather === 'rain' ? computeRainPresence(p) : 0;
     const weatherTransmission =
       weather === 'rain'
-        ? 0.42 + 0.58 * (1 - rainPresence)
+        ? 0.52 + 0.48 * (1 - rainPresence)
         : weather === 'snow'
           ? 0.65
           : 1.0;
@@ -278,7 +279,7 @@ export function SunLensFlare({
       }
 
       mat.color.set(spec.color).lerp(scratch.tmpCol, 0.25);
-      mat.opacity = Math.min(0.45, spec.opacity * finalStrength);
+      mat.opacity = Math.min(0.48, spec.opacity * finalStrength);
     }
   });
 

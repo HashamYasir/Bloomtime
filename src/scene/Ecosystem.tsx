@@ -15,6 +15,7 @@ interface EcosystemProps {
   plants: PlantPlacement[];
   growthRef: React.MutableRefObject<number>;
   pollinationPulsesRef: React.MutableRefObject<Map<number, number>>;
+  petalRippleQueueRef?: React.MutableRefObject<{ x: number; z: number }[]>;
   reducedMotion: boolean;
   quality: QualityTier;
   isBreakMode?: boolean;
@@ -584,6 +585,7 @@ export function Ecosystem({
   plants,
   growthRef,
   pollinationPulsesRef,
+  petalRippleQueueRef,
   reducedMotion,
   quality,
   isBreakMode = false,
@@ -764,11 +766,26 @@ export function Ecosystem({
           const localAppear = Math.min(1, Math.max(0, (petalVis - (idx / petalSeeds.length) * 0.45) / 0.55));
           const fall = (((pt.yOff - t * pt.speed * (reducedMotion ? 0.35 : 1)) % 5.2) + 5.2) % 5.2;
           const swayX = Math.sin(t * 0.9 + pt.phase) * 0.5;
-          _dummy.position.set(pt.x + swayX, fall + 0.1, pt.z + Math.cos(t * 0.7 + pt.phase) * 0.32);
+          const px = pt.x + swayX;
+          const py = fall + 0.1;
+          const pz = pt.z + Math.cos(t * 0.7 + pt.phase) * 0.32;
+          _dummy.position.set(px, py, pz);
           _dummy.rotation.set(t * 0.9 + pt.phase, t * 0.6, Math.sin(t + pt.phase) * 0.8);
           _dummy.scale.setScalar(Math.max(0.0001, 0.078 * act * localAppear));
           _dummy.updateMatrix();
           petalsRef.current.setMatrixAt(idx, _dummy.matrix);
+
+          // Sample a limited subset of drifting sakura petals as they touch pond level
+          if (
+            petalRippleQueueRef &&
+            quality !== 'low' &&
+            idx % 5 === 0 &&
+            localAppear > 0.35 &&
+            py < 0.16 &&
+            petalRippleQueueRef.current.length < 3
+          ) {
+            petalRippleQueueRef.current.push({ x: px, z: pz });
+          }
         }
         petalsRef.current.instanceMatrix.needsUpdate = true;
       }

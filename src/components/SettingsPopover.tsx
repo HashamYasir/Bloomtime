@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
-import { Bell, BellOff, Camera, Volume2, VolumeX, Wind } from 'lucide-react';
+import { Bell, BellOff, Camera, Sparkles, Volume2, VolumeX, Wind } from 'lucide-react';
 import { QualityMode } from '../utils/detectSoftwareGl';
+import type { ReminderFrequency } from '../utils/reminderLogic';
 import { BREAK_DURATION_OPTIONS } from '../utils/timerMath';
 
 interface SettingsPopoverProps {
@@ -10,15 +11,25 @@ interface SettingsPopoverProps {
   qualityMode: QualityMode;
   breakDurationMinutes: number;
   notificationsEnabled: boolean;
+  remindersEnabled: boolean;
+  reminderFrequency: ReminderFrequency;
   postcardBusy?: boolean;
   onToggleMute: () => void;
   onToggleReducedMotion: () => void;
+  onToggleReminders: () => void;
+  onSelectReminderFrequency: (freq: ReminderFrequency) => void;
   onSelectQualityMode: (mode: QualityMode) => void;
   onSelectBreakDuration: (minutes: 5 | 10 | 15) => void;
   onToggleNotifications: () => void;
   onExportPostcard: () => void;
   onClose: () => void;
 }
+
+const REMINDER_FREQUENCY_OPTIONS: { id: ReminderFrequency; label: string }[] = [
+  { id: 'rare', label: 'Rare' },
+  { id: 'balanced', label: 'Balanced' },
+  { id: 'frequent', label: 'Frequent' },
+];
 
 const QUALITY_OPTIONS: { id: QualityMode; label: string }[] = [
   { id: 'auto', label: 'Auto' },
@@ -37,9 +48,13 @@ export function SettingsPopover({
   qualityMode,
   breakDurationMinutes,
   notificationsEnabled,
+  remindersEnabled,
+  reminderFrequency,
   postcardBusy = false,
   onToggleMute,
   onToggleReducedMotion,
+  onToggleReminders,
+  onSelectReminderFrequency,
   onSelectQualityMode,
   onSelectBreakDuration,
   onToggleNotifications,
@@ -89,7 +104,7 @@ export function SettingsPopover({
       id="bloom-settings-popover"
       role="dialog"
       aria-label="Settings"
-      className="botanical-surface absolute right-0 top-[calc(100%+8px)] z-30 w-[238px] max-w-[calc(100vw-1.25rem)] max-h-[calc(100dvh-4.5rem)] overflow-y-auto rounded-[16px] p-2.5 sm:top-[calc(100%+10px)] sm:w-[292px] sm:rounded-[20px] sm:p-4"
+      className="botanical-surface absolute right-0 top-[calc(100%+8px)] z-50 w-[238px] max-w-[calc(100vw-1.25rem-env(safe-area-inset-right)-env(safe-area-inset-left))] max-h-[calc(100dvh-4.5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain rounded-[16px] p-2.5 sm:top-[calc(100%+10px)] sm:w-[292px] sm:max-h-[calc(100dvh-5.75rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] sm:rounded-[20px] sm:p-4"
     >
       <div className="flex flex-col gap-0.5 sm:gap-1">
         <button
@@ -145,6 +160,68 @@ export function SettingsPopover({
             />
           </span>
         </button>
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={remindersEnabled}
+          data-testid="reminders-toggle"
+          onClick={onToggleReminders}
+          className="flex min-h-[34px] w-full items-center justify-between rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-black/[0.04] sm:min-h-[44px] sm:rounded-xl sm:px-2.5 sm:py-2"
+        >
+          <span className="inline-flex items-center gap-2 text-[11.5px] font-medium text-[var(--surface-ink)] sm:gap-2.5 sm:text-[13px]">
+            <Sparkles
+              className={`h-3.5 w-3.5 sm:h-4 sm:w-4 ${
+                remindersEnabled ? 'text-[#4F7051]' : 'text-[var(--surface-ink-muted)]'
+              }`}
+              strokeWidth={1.8}
+            />
+            Playful reminders
+          </span>
+          <span
+            aria-hidden="true"
+            className={`relative inline-flex h-[18px] w-8 shrink-0 rounded-full transition-colors sm:h-5 sm:w-9 ${
+              remindersEnabled ? 'bg-[#4F7051]' : 'bg-[#BFC2BA]'
+            }`}
+          >
+            <span
+              className={`absolute top-0.5 h-3.5 w-3.5 rounded-full bg-[#FAF9F3] shadow-xs transition-transform sm:h-4 sm:w-4 ${
+                remindersEnabled ? 'translate-x-[15px] sm:translate-x-[18px]' : 'translate-x-0.5'
+              }`}
+            />
+          </span>
+        </button>
+
+        {remindersEnabled && (
+          <div className="px-1.5 pb-1 pt-0.5 sm:px-2">
+            <div
+              className="flex items-center gap-0.5 rounded-lg bg-black/[0.05] p-0.5 sm:rounded-xl"
+              role="radiogroup"
+              aria-label="Reminder frequency"
+            >
+              {REMINDER_FREQUENCY_OPTIONS.map((opt) => {
+                const active = reminderFrequency === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    data-testid={`reminder-freq-${opt.id}`}
+                    onClick={() => onSelectReminderFrequency(opt.id)}
+                    className={`min-h-[28px] flex-1 rounded-md px-1.5 text-[10px] font-medium transition-colors whitespace-nowrap sm:min-h-[32px] sm:rounded-lg sm:text-[11px] ${
+                      active
+                        ? 'bg-[#FAF9F3] text-[#253328] shadow-xs'
+                        : 'text-[var(--surface-ink-muted)] hover:text-[var(--surface-ink)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {canNotify && (
           <button
