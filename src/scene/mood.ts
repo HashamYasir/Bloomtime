@@ -8,6 +8,8 @@
  * Breaks stay at computeBreakMood() (calm moonlit sanctuary).
  */
 
+import { type GardenSeason, applySeasonToMood } from './seasons';
+
 export interface MoodState {
   progress: number;
   skyZenith: string;
@@ -190,16 +192,16 @@ const KEYFRAMES: readonly MoodKeyframe[] = [
     sunOpacity: 0.3,
     sunElevation: 0.044,
     fogColor: '#AE9C9E',
-    fogNear: 19.5,
-    fogFar: 58,
+    fogNear: 20,
+    fogFar: 60,
     keyColor: '#EDE0D2',
-    keyIntensity: 1.02,
+    keyIntensity: 0.99,
     fillColor: '#9BA9C2',
     fillIntensity: 0.55,
     hemiSky: '#B6B6CF',
     hemiGround: '#726452',
     hemiIntensity: 0.78,
-    exposure: 1.0,
+    exposure: 0.999,
     environmentIntensity: 0.265,
     terrainTint: '#C4CBBF',
     grassTint: '#BDC6B7',
@@ -231,16 +233,16 @@ const KEYFRAMES: readonly MoodKeyframe[] = [
     sunOpacity: 0.56,
     sunElevation: 0.064,
     fogColor: '#BE9F9B',
-    fogNear: 22.5,
-    fogFar: 66,
+    fogNear: 23,
+    fogFar: 68,
     keyColor: '#F9E1C2',
-    keyIntensity: 1.22,
+    keyIntensity: 1.18,
     fillColor: '#9EAAC0',
     fillIntensity: 0.54,
     hemiSky: '#C2BBD1',
     hemiGround: '#806D58',
     hemiIntensity: 0.77,
-    exposure: 1.006,
+    exposure: 1.004,
     environmentIntensity: 0.28,
     terrainTint: '#D4DCCB',
     grassTint: '#CFD8C3',
@@ -272,16 +274,16 @@ const KEYFRAMES: readonly MoodKeyframe[] = [
     sunOpacity: 0.78,
     sunElevation: 0.08,
     fogColor: '#C59E96',
-    fogNear: 25,
-    fogFar: 73,
+    fogNear: 26,
+    fogFar: 75,
     keyColor: '#FFDCA8',
-    keyIntensity: 1.42,
+    keyIntensity: 1.36,
     fillColor: '#9BA6BC',
     fillIntensity: 0.53,
     hemiSky: '#C8BCD2',
     hemiGround: '#8C765D',
     hemiIntensity: 0.76,
-    exposure: 1.015,
+    exposure: 1.011,
     environmentIntensity: 0.295,
     terrainTint: '#E2E7DA',
     grassTint: '#DCE3D2',
@@ -313,17 +315,17 @@ const KEYFRAMES: readonly MoodKeyframe[] = [
     sunOpacity: 0.9,
     sunElevation: 0.094,
     fogColor: '#C59A93',
-    fogNear: 27.5,
-    fogFar: 79,
+    fogNear: 28.5,
+    fogFar: 81,
     keyColor: '#FFD59E',
-    keyIntensity: 1.62,
+    keyIntensity: 1.54,
     fillColor: '#97A2BA',
     fillIntensity: 0.52,
     hemiSky: '#C9B9D0',
     hemiGround: '#947C62',
     hemiIntensity: 0.76,
-    exposure: 1.024,
-    environmentIntensity: 0.305,
+    exposure: 1.018,
+    environmentIntensity: 0.302,
     terrainTint: '#EFF2E9',
     grassTint: '#EAEFE2',
     foliageSaturation: 0.92,
@@ -332,15 +334,15 @@ const KEYFRAMES: readonly MoodKeyframe[] = [
     waterShallow: '#437384',
     waterDeep: '#183C52',
     rippleSpeed: 0.88,
-    sunGlintStrength: 0.7,
+    sunGlintStrength: 0.64,
     lanternGlow: 0.7,
     windowGlow: 0.48,
     mountainScatter: '#EBAA8C',
-    mountainHazeBoost: 0.08,
+    mountainHazeBoost: 0.075,
     particleActivity: 0.8,
     fireflyGlow: 0.1,
     birdActivity: 0.84,
-    mistRibbonOpacity: 0.125,
+    mistRibbonOpacity: 0.115,
   },
   // 85% — GOLDEN HOUR (Reference match): lavender zenith, blush pink mid, warm peach horizon
   {
@@ -354,17 +356,17 @@ const KEYFRAMES: readonly MoodKeyframe[] = [
     sunOpacity: 0.96,
     sunElevation: 0.104,
     fogColor: '#C39994',
-    fogNear: 29,
-    fogFar: 84,
-    keyColor: '#FFD096',
-    keyIntensity: 1.78,
+    fogNear: 30,
+    fogFar: 86,
+    keyColor: '#FFD29B',
+    keyIntensity: 1.68,
     fillColor: '#949FB8',
     fillIntensity: 0.52,
     hemiSky: '#C7B8CF',
     hemiGround: '#967D62',
     hemiIntensity: 0.76,
-    exposure: 1.032,
-    environmentIntensity: 0.31,
+    exposure: 1.023,
+    environmentIntensity: 0.306,
     terrainTint: '#F7F8F3',
     grassTint: '#F4F6EE',
     foliageSaturation: 0.96,
@@ -373,15 +375,15 @@ const KEYFRAMES: readonly MoodKeyframe[] = [
     waterShallow: '#457688',
     waterDeep: '#183C53',
     rippleSpeed: 0.98,
-    sunGlintStrength: 0.82,
+    sunGlintStrength: 0.74,
     lanternGlow: 0.86,
     windowGlow: 0.8,
     mountainScatter: '#ECAA8B',
-    mountainHazeBoost: 0.068,
+    mountainHazeBoost: 0.062,
     particleActivity: 0.92,
     fireflyGlow: 0.52,
     birdActivity: 0.94,
-    mistRibbonOpacity: 0.095,
+    mistRibbonOpacity: 0.085,
   },
   // 95% — Peaceful golden-rose dusk with warm amber windows & lanterns
   {
@@ -395,17 +397,17 @@ const KEYFRAMES: readonly MoodKeyframe[] = [
     sunOpacity: 0.99,
     sunElevation: 0.112,
     fogColor: '#B89091',
-    fogNear: 30,
-    fogFar: 87,
-    keyColor: '#FFCE94',
-    keyIntensity: 1.85,
+    fogNear: 31,
+    fogFar: 89,
+    keyColor: '#FFD098',
+    keyIntensity: 1.74,
     fillColor: '#909BB5',
     fillIntensity: 0.51,
     hemiSky: '#C1B3CB',
     hemiGround: '#947A60',
     hemiIntensity: 0.76,
-    exposure: 1.038,
-    environmentIntensity: 0.315,
+    exposure: 1.026,
+    environmentIntensity: 0.31,
     terrainTint: '#FCFDF8',
     grassTint: '#FAFBF6',
     foliageSaturation: 0.99,
@@ -414,15 +416,15 @@ const KEYFRAMES: readonly MoodKeyframe[] = [
     waterShallow: '#447587',
     waterDeep: '#173A50',
     rippleSpeed: 1.03,
-    sunGlintStrength: 0.85,
+    sunGlintStrength: 0.77,
     lanternGlow: 0.96,
     windowGlow: 0.94,
     mountainScatter: '#E6A28B',
-    mountainHazeBoost: 0.058,
+    mountainHazeBoost: 0.054,
     particleActivity: 0.98,
     fireflyGlow: 0.88,
     birdActivity: 0.98,
-    mistRibbonOpacity: 0.08,
+    mistRibbonOpacity: 0.072,
   },
   // 100% — Serene golden-lavender dusk sanctuary with glowing amber lanterns & fireflies
   {
@@ -436,17 +438,17 @@ const KEYFRAMES: readonly MoodKeyframe[] = [
     sunOpacity: 1,
     sunElevation: 0.116,
     fogColor: '#B1898E',
-    fogNear: 30.5,
-    fogFar: 89,
-    keyColor: '#FFCB90',
-    keyIntensity: 1.9,
+    fogNear: 31.5,
+    fogFar: 91,
+    keyColor: '#FFCD94',
+    keyIntensity: 1.78,
     fillColor: '#8D98B2',
     fillIntensity: 0.51,
     hemiSky: '#BCB0C8',
     hemiGround: '#92785E',
     hemiIntensity: 0.76,
-    exposure: 1.04,
-    environmentIntensity: 0.32,
+    exposure: 1.028,
+    environmentIntensity: 0.312,
     terrainTint: '#FFFFFF',
     grassTint: '#FFFFFF',
     foliageSaturation: 1,
@@ -455,15 +457,15 @@ const KEYFRAMES: readonly MoodKeyframe[] = [
     waterShallow: '#437385',
     waterDeep: '#16384E',
     rippleSpeed: 1.05,
-    sunGlintStrength: 0.86,
+    sunGlintStrength: 0.78,
     lanternGlow: 1,
     windowGlow: 1,
     mountainScatter: '#E39E8A',
-    mountainHazeBoost: 0.05,
+    mountainHazeBoost: 0.048,
     particleActivity: 1,
     fireflyGlow: 1,
     birdActivity: 1,
-    mistRibbonOpacity: 0.075,
+    mistRibbonOpacity: 0.065,
   },
 ];
 
@@ -656,3 +658,24 @@ export function computeBreakMood(): MoodState {
   };
   return cachedBreakMood;
 }
+
+let lastSeasonKey = '';
+let lastSeasonMood: MoodState | null = null;
+
+/**
+ * Computes the effective mood for a given progress and GardenSeason.
+ * Original Spring returns `computeMood(progress)` verbatim (exact identity).
+ */
+export function computeSeasonalMood(progress: number, season: GardenSeason = 'spring'): MoodState {
+  const base = computeMood(progress);
+  if (season === 'spring') return base;
+  const key = `${season}:${base.progress}`;
+  if (lastSeasonMood !== null && lastSeasonKey === key) {
+    return lastSeasonMood;
+  }
+  const out = applySeasonToMood(base, season);
+  lastSeasonKey = key;
+  lastSeasonMood = out;
+  return out;
+}
+

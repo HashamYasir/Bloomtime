@@ -155,11 +155,6 @@ export function TaikoBridge({
 }: TaikoBridgeProps) {
   const bridgeRef = useRef<THREE.Group>(null);
   const planksRef = useRef<THREE.InstancedMesh>(null);
-  const cedarMatRef = useRef<THREE.MeshStandardMaterial>(null);
-  const timberMatRef = useRef<THREE.MeshStandardMaterial>(null);
-  const vermilionMatRef = useRef<THREE.MeshStandardMaterial>(null);
-  const bronzeMatRef = useRef<THREE.MeshStandardMaterial>(null);
-  const mossMatRef = useRef<THREE.MeshStandardMaterial>(null);
 
   // Reusable color refs to avoid per-frame allocations
   const colors = useMemo(
@@ -237,14 +232,77 @@ export function TaikoBridge({
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }, [geos]);
 
+  const mats = useMemo(() => {
+    const cedar = new THREE.MeshStandardMaterial({
+      map: textures.woodMap,
+      bumpMap: textures.woodBump,
+      bumpScale: 0.022,
+      color: PALETTE.cedar,
+      roughness: 0.82,
+      metalness: 0,
+    });
+    const timber = new THREE.MeshStandardMaterial({
+      map: textures.woodMap,
+      color: PALETTE.timber,
+      roughness: 0.88,
+      metalness: 0,
+    });
+    const collar = new THREE.MeshStandardMaterial({
+      color: PALETTE.timber,
+      roughness: 0.86,
+    });
+    const vermilion = new THREE.MeshStandardMaterial({
+      color: PALETTE.vermilion,
+      roughness: 0.64,
+      metalness: 0.04,
+    });
+    const bronze = new THREE.MeshStandardMaterial({
+      color: PALETTE.bronze,
+      metalness: 0.62,
+      roughness: 0.36,
+    });
+    const stone = new THREE.MeshStandardMaterial({
+      map: textures.stoneMap,
+      bumpMap: textures.stoneBump,
+      bumpScale: 0.032,
+      color: PALETTE.stone,
+      roughness: 0.92,
+    });
+    const stoneCap = new THREE.MeshStandardMaterial({
+      map: textures.stoneMap,
+      bumpMap: textures.stoneBump,
+      bumpScale: 0.026,
+      color: '#848578',
+      roughness: 0.9,
+    });
+    const moss = new THREE.MeshStandardMaterial({
+      color: PALETTE.moss,
+      roughness: 0.96,
+    });
+    const shadow = new THREE.MeshBasicMaterial({
+      color: '#1A2018',
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+    });
+    return { cedar, timber, collar, vermilion, bronze, stone, stoneCap, moss, shadow };
+  }, [textures]);
+
   useEffect(() => {
     return () => {
       Object.values(geos).forEach((g) => g.dispose());
     };
   }, [geos]);
 
+  useEffect(() => {
+    return () => {
+      Object.values(mats).forEach((m) => m.dispose());
+    };
+  }, [mats]);
+
   // Continuous patina/material warming across 50–78% while keeping bridge legible at 0%
   useFrame(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const p = isBreakMode ? 1 : growthRef.current;
     const g = computeGardenGrowth(p);
     const settle = isBreakMode ? 1 : g.bridgeSettle;
@@ -254,21 +312,12 @@ export function TaikoBridge({
       bridgeRef.current.position.y = placement.deckEndY - (1 - settle) * 0.035;
     }
     const patina = 0.25 + settle * 0.75;
-    if (cedarMatRef.current) {
-      cedarMatRef.current.color.copy(colors.tmp.copy(colors.cedarDawn).lerp(colors.cedarFull, patina));
-    }
-    if (timberMatRef.current) {
-      timberMatRef.current.color.copy(colors.tmp.copy(colors.timberDawn).lerp(colors.timberFull, patina));
-    }
-    if (vermilionMatRef.current) {
-      vermilionMatRef.current.color.copy(colors.tmp.copy(colors.vermilionDawn).lerp(colors.vermilionFull, settle));
-    }
-    if (bronzeMatRef.current) {
-      bronzeMatRef.current.color.copy(colors.tmp.copy(colors.bronzeDawn).lerp(colors.bronzeFull, settle));
-    }
-    if (mossMatRef.current) {
-      mossMatRef.current.color.copy(colors.tmp.copy(colors.mossDawn).lerp(colors.mossFull, g.terrainLushness));
-    }
+    mats.cedar.color.copy(colors.tmp.copy(colors.cedarDawn).lerp(colors.cedarFull, patina));
+    mats.timber.color.copy(colors.tmp.copy(colors.timberDawn).lerp(colors.timberFull, patina));
+    mats.collar.color.copy(mats.timber.color);
+    mats.vermilion.color.copy(colors.tmp.copy(colors.vermilionDawn).lerp(colors.vermilionFull, settle));
+    mats.bronze.color.copy(colors.tmp.copy(colors.bronzeDawn).lerp(colors.bronzeFull, settle));
+    mats.moss.color.copy(colors.tmp.copy(colors.mossDawn).lerp(colors.mossFull, g.terrainLushness));
   });
 
   const sideOffsets = [-DECK_HALF_WIDTH + 0.055, DECK_HALF_WIDTH - 0.055] as const;
@@ -285,20 +334,10 @@ export function TaikoBridge({
       {/* 1. Individual beveled cedar deck planks with narrow realistic gaps */}
       <instancedMesh
         ref={planksRef}
-        args={[geos.plank, undefined, PLANK_COUNT]}
+        args={[geos.plank, mats.cedar, PLANK_COUNT]}
         castShadow={castShadow}
         receiveShadow={castShadow}
-      >
-        <meshStandardMaterial
-          ref={cedarMatRef}
-          map={textures.woodMap}
-          bumpMap={textures.woodBump}
-          bumpScale={0.022}
-          color={PALETTE.cedar}
-          roughness={0.82}
-          metalness={0}
-        />
-      </instancedMesh>
+      />
 
       {/* 2. Curved laminated dark timber stringers & central spine beam */}
       <group name="bridge-structure">
@@ -306,35 +345,25 @@ export function TaikoBridge({
           <mesh
             key={`str-${idx}`}
             geometry={geos.stringer}
+            material={mats.timber}
             position={[0, 0, rz]}
             castShadow={castShadow}
             receiveShadow={castShadow}
-          >
-            <meshStandardMaterial
-              ref={idx === 0 ? timberMatRef : undefined}
-              map={textures.woodMap}
-              color={PALETTE.timber}
-              roughness={0.88}
-              metalness={0}
-            />
-          </mesh>
+          />
         ))}
-        <mesh geometry={geos.spine} castShadow={castShadow} receiveShadow={castShadow}>
-          <meshStandardMaterial map={textures.woodMap} color={PALETTE.timber} roughness={0.88} metalness={0} />
-        </mesh>
+        <mesh geometry={geos.spine} material={mats.timber} castShadow={castShadow} receiveShadow={castShadow} />
 
         {/* Cross-ties & mortise brackets spaced beneath the cedar deck */}
         {[-0.86, -0.58, -0.3, 0, 0.3, 0.58, 0.86].map((u, idx) => (
           <mesh
             key={`ct-${idx}`}
             geometry={geos.crossTie}
+            material={mats.timber}
             position={[u * HALF_SPAN, bridgeArchY(u) - 0.115, 0]}
             rotation={[0, 0, bridgeArchAngle(u)]}
             castShadow={castShadow}
             receiveShadow={castShadow}
-          >
-            <meshStandardMaterial map={textures.woodMap} color={PALETTE.timber} roughness={0.88} />
-          </mesh>
+          />
         ))}
       </group>
 
@@ -342,17 +371,8 @@ export function TaikoBridge({
       <group name="bridge-railings">
         {sideOffsets.map((rz, si) => (
           <group key={`rail-side-${si}`} position={[0, 0, rz]}>
-            <mesh geometry={geos.topRail} castShadow={castShadow} receiveShadow={castShadow}>
-              <meshStandardMaterial
-                ref={si === 0 ? vermilionMatRef : undefined}
-                color={PALETTE.vermilion}
-                roughness={0.62}
-                metalness={0.04}
-              />
-            </mesh>
-            <mesh geometry={geos.midRail} castShadow={castShadow} receiveShadow={castShadow}>
-              <meshStandardMaterial color={PALETTE.vermilion} roughness={0.66} metalness={0.04} />
-            </mesh>
+            <mesh geometry={geos.topRail} material={mats.vermilion} castShadow={castShadow} receiveShadow={castShadow} />
+            <mesh geometry={geos.midRail} material={mats.vermilion} castShadow={castShadow} receiveShadow={castShadow} />
 
             {RAIL_POST_US.map((u, pi) => {
               const px = u * HALF_SPAN;
@@ -361,26 +381,16 @@ export function TaikoBridge({
               const hasGiboshi = isMainPost || pi === 2 || pi === 3;
               return (
                 <group key={`post-${pi}`} position={[px, py, 0]}>
-                  <mesh geometry={geos.post} position={[0, 0.25, 0]} castShadow={castShadow} receiveShadow={castShadow}>
-                    <meshStandardMaterial color={PALETTE.vermilion} roughness={0.64} metalness={0.04} />
-                  </mesh>
-                  <mesh geometry={geos.postCollar} position={[0, 0.015, 0]}>
-                    <meshStandardMaterial color={PALETTE.timber} roughness={0.86} />
-                  </mesh>
+                  <mesh geometry={geos.post} material={mats.vermilion} position={[0, 0.25, 0]} castShadow={castShadow} receiveShadow={castShadow} />
+                  <mesh geometry={geos.postCollar} material={mats.collar} position={[0, 0.015, 0]} />
                   {hasGiboshi && (
                     <mesh
                       geometry={geos.giboshi}
+                      material={mats.bronze}
                       position={[0, 0.515, 0]}
                       scale={isMainPost ? 1.08 : 0.86}
                       castShadow={castShadow}
-                    >
-                      <meshStandardMaterial
-                        ref={si === 0 && pi === 0 ? bronzeMatRef : undefined}
-                        color={PALETTE.bronze}
-                        metalness={0.62}
-                        roughness={0.36}
-                      />
-                    </mesh>
+                    />
                   )}
                 </group>
               );
@@ -398,48 +408,29 @@ export function TaikoBridge({
             {/* Deep foundation stone masonry block */}
             <mesh
               geometry={geos.abutmentBase}
+              material={mats.stone}
               position={[0, -0.34, 0]}
               castShadow={castShadow}
               receiveShadow={castShadow}
-            >
-              <meshStandardMaterial
-                map={textures.stoneMap}
-                bumpMap={textures.stoneBump}
-                bumpScale={0.032}
-                color={PALETTE.stone}
-                roughness={0.92}
-              />
-            </mesh>
+            />
             {/* Chamfered cap slab flush beneath end cedar plank */}
             <mesh
               geometry={geos.abutmentCap}
+              material={mats.stoneCap}
               position={[0, -0.025, 0]}
               castShadow={castShadow}
               receiveShadow={castShadow}
-            >
-              <meshStandardMaterial
-                map={textures.stoneMap}
-                bumpMap={textures.stoneBump}
-                bumpScale={0.026}
-                color="#848578"
-                roughness={0.9}
-              />
-            </mesh>
+            />
             {/* Wing stones flanking the stepping-stone approach */}
             {sideOffsets.map((wz, wi) => (
               <mesh
                 key={`wing-${wi}`}
                 geometry={geos.abutmentWing}
+                material={mats.stone}
                 position={[side * 0.24, -0.14, wz * 1.25]}
                 castShadow={castShadow}
                 receiveShadow={castShadow}
-              >
-                <meshStandardMaterial
-                  map={textures.stoneMap}
-                  color={PALETTE.stone}
-                  roughness={0.92}
-                />
-              </mesh>
+              />
             ))}
             {/* Natural moss tufts nestled into abutment ledges */}
             {[
@@ -450,26 +441,20 @@ export function TaikoBridge({
               <mesh
                 key={`moss-${mi}`}
                 geometry={geos.mossCap}
+                material={mats.moss}
                 position={[mx, my, mz]}
                 scale={[sx, sy, sz]}
                 receiveShadow={castShadow}
-              >
-                <meshStandardMaterial
-                  ref={idx === 0 && mi === 0 ? mossMatRef : undefined}
-                  color={PALETTE.moss}
-                  roughness={0.96}
-                />
-              </mesh>
+              />
             ))}
             {/* Soft contact shadow grounded onto the bank terrain */}
             <mesh
               geometry={geos.shadowPlane}
+              material={mats.shadow}
               position={[side * 0.1, groundDelta + 0.028, 0]}
               rotation={[-Math.PI / 2, 0, 0]}
               renderOrder={1}
-            >
-              <meshBasicMaterial color="#1A2018" transparent opacity={0.28} depthWrite={false} />
-            </mesh>
+            />
           </group>
         );
       })}

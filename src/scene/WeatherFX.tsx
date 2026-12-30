@@ -77,26 +77,69 @@ export function WeatherFX({
   const rainMeshRef = useRef<THREE.InstancedMesh>(null);
   const rainMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const snowMeshRef = useRef<THREE.InstancedMesh>(null);
-  const rippleMeshRefs = useRef<(THREE.Mesh | null)[]>([]);
-  const rippleMatRefs = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
+  const rippleInstRef = useRef<THREE.InstancedMesh>(null);
   const rainPhaseRef = useRef(0);
   const ripplePhaseRef = useRef(0);
+  const rainCoolCol = useMemo(() => new THREE.Color('#EDF4FA'), []);
+  const rainWarmCol = useMemo(() => new THREE.Color('#FBF2E4'), []);
 
   const { rainCount, snowCount, rippleCount } = getWeatherQualityConfig(quality);
 
   const rainGeo = useMemo(() => new THREE.PlaneGeometry(1, 1), []);
   const rainTex = useMemo(() => createRainStreakTexture(), []);
   const snowGeo = useMemo(() => new THREE.SphereGeometry(0.026, 6, 5), []);
-  const ringGeo = useMemo(() => new THREE.RingGeometry(0.72, 0.94, 24), []);
+  const rippleAssets = useMemo(() => {
+    const geo = new THREE.RingGeometry(0.72, 0.94, 24);
+    geo.rotateX(-Math.PI / 2);
+    const opacities = new Float32Array(rippleCount);
+    const opacityAttr = new THREE.InstancedBufferAttribute(opacities, 1);
+    opacityAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aOpacity', opacityAttr);
+
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(isBreakMode ? '#C8DCF6' : '#EEF6F8') },
+      },
+      vertexShader: `
+        attribute float aOpacity;
+        varying float vOpacity;
+        void main() {
+          vOpacity = aOpacity;
+          vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        varying float vOpacity;
+        void main() {
+          if (vOpacity <= 0.002) discard;
+          gl_FragColor = vec4(uColor, vOpacity);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    return { geo, opacities, opacityAttr, mat };
+  }, [rippleCount, isBreakMode]);
 
   useEffect(() => {
     return () => {
       rainGeo.dispose();
       rainTex.dispose();
       snowGeo.dispose();
-      ringGeo.dispose();
     };
-  }, [rainGeo, rainTex, snowGeo, ringGeo]);
+  }, [rainGeo, rainTex, snowGeo]);
+
+  useEffect(() => {
+    return () => {
+      rippleAssets.geo.dispose();
+      rippleAssets.mat.dispose();
+    };
+  }, [rippleAssets]);
 
   const rainSeeds = useMemo(
     () =>
@@ -177,8 +220,12 @@ export function WeatherFX({
       rainMeshRef.current.visible = env.visible;
       if (env.visible) {
         rainMatRef.current.opacity = env.opacity;
-        // Slow, peaceful wind breeze shifting diagonal angle gently (never stormy)
-        const breeze = reducedMotion ? 0 : Math.sin(t * 0.28) * 0.022 + Math.cos(t * 0.17) * 0.012;
+        rainMatRef.current.color.copy(rainCoolCol).lerp(rainWarmCol, (1 - rainPresence) * 0.55);
+        // Slow, peaceful wind breeze shifting diagonal angle gently and easing as skies clear
+        const breezeCalm = 0.45 + 0.55 * rainPresence;
+        const breeze = reducedMotion
+          ? 0
+          : (Math.sin(t * 0.28) * 0.022 + Math.cos(t * 0.17) * 0.012) * breezeCalm;
         const baseSlant = env.slantBase + breeze;
         const driftSlope = -baseSlant * 0.92;
 
@@ -211,28 +258,36 @@ export function WeatherFX({
       }
     }
 
-    if (weather === 'rain' && !isBreakMode) {
+    if (weather === 'rain' && !isBreakMode && rippleInstRef.current) {
       const fillFade = Math.min(1, g.pondFill * 1.45);
+      const inst = rippleInstRef.current;
+      const opacities = rippleAssets.opacities;
       for (let i = 0; i < rippleSeeds.length; i++) {
-        const mesh = rippleMeshRefs.current[i];
-        const mat = rippleMatRefs.current[i];
-        if (!mesh || !mat) continue;
         const rs = rippleSeeds[i];
         const localRain = Math.min(
           1,
           Math.max(0, (rainPresence - rs.fadeAt) / Math.max(0.2, 1 - rs.fadeAt)),
         );
         if (!wetPond || localRain <= 0.01) {
-          mesh.visible = false;
+          opacities[i] = 0;
+          _dummy.position.set(0, -50, 0);
+          _dummy.rotation.set(0, 0, 0);
+          _dummy.scale.setScalar(0.0001);
+          _dummy.updateMatrix();
+          inst.setMatrixAt(i, _dummy.matrix);
           continue;
         }
         const cycle = (((ripplePhaseRef.current + rs.phase) % rs.period) + rs.period) % rs.period;
         const u = cycle / rs.period;
-        mesh.visible = true;
-        mesh.position.set(rs.x, liveWaterY, rs.z);
-        mesh.scale.setScalar((0.06 + u * 0.46) * (0.68 + 0.32 * localRain));
-        mat.opacity = (1 - u) * env.rippleOpacityScale * localRain * fillFade;
+        _dummy.position.set(rs.x, liveWaterY, rs.z);
+        _dummy.rotation.set(0, 0, 0);
+        _dummy.scale.setScalar((0.06 + u * 0.46) * (0.68 + 0.32 * localRain));
+        _dummy.updateMatrix();
+        inst.setMatrixAt(i, _dummy.matrix);
+        opacities[i] = (1 - u) * env.rippleOpacityScale * localRain * fillFade;
       }
+      inst.instanceMatrix.needsUpdate = true;
+      rippleAssets.opacityAttr.needsUpdate = true;
     }
 
     if (weather === 'snow' && snowMeshRef.current) {
@@ -274,29 +329,12 @@ export function WeatherFX({
               side={THREE.DoubleSide}
             />
           </instancedMesh>
-          {rippleSeeds.map((_, i) => (
-            <mesh
-              key={`rain-ripple-${i}`}
-              ref={(el) => {
-                rippleMeshRefs.current[i] = el;
-              }}
-              geometry={ringGeo}
-              rotation={[-Math.PI / 2, 0, 0]}
-              visible={false}
-              renderOrder={3}
-            >
-              <meshBasicMaterial
-                ref={(el) => {
-                  rippleMatRefs.current[i] = el;
-                }}
-                color={isBreakMode ? '#C8DCF6' : '#EEF6F8'}
-                transparent
-                opacity={0}
-                depthWrite={false}
-                side={THREE.DoubleSide}
-              />
-            </mesh>
-          ))}
+          <instancedMesh
+            ref={rippleInstRef}
+            args={[rippleAssets.geo, rippleAssets.mat, rippleCount]}
+            frustumCulled={false}
+            renderOrder={3}
+          />
         </>
       )}
 

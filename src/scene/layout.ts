@@ -197,8 +197,8 @@ const HERO_BOUNDS_DESKTOP = {
 } as const;
 
 const HERO_BOUNDS_PORTRAIT = {
-  minX: -4.2,
-  maxX: 7.4,
+  minX: -6.0,
+  maxX: 7.2,
   minY: -0.35,
   maxY: 6.8,
   minZ: -10.4,
@@ -218,18 +218,17 @@ export function computeCameraFraming(width: number, height: number): CameraFrami
   const isShortLandscape = safeH < 520 && aspect > 1.35;
 
   const bounds = isPortrait ? HERO_BOUNDS_PORTRAIT : HERO_BOUNDS_DESKTOP;
-  const fov = isPortrait ? 46 : isShortLandscape ? 40 : 39;
+  const fov = isPortrait ? 49 : isShortLandscape ? 40 : 39;
   const vFovRad = (fov * Math.PI) / 180;
   const tanV = Math.tan(vFovRad * 0.5);
   const tanH = tanV * aspect;
 
   // Portion of viewport left free by bottom-left card / mobile bottom sheet
-  const freeHeightFraction = isPortrait ? 0.62 : isShortLandscape ? 0.86 : 0.78;
+  const freeHeightFraction = isPortrait ? 0.64 : isShortLandscape ? 0.86 : 0.78;
   const freeWidthFraction = isShortLandscape ? 0.72 : 0.92;
 
   const halfSpanX = (bounds.maxX - bounds.minX) * 0.5;
   const halfSpanY = (bounds.maxY - bounds.minY) * 0.5;
-  const centerX = isPortrait ? 1.85 : isShortLandscape ? -0.6 : 0.6;
   const centerZ = isPortrait ? -2.8 : -3.4;
 
   const distForWidth = halfSpanX / (tanH * freeWidthFraction);
@@ -238,9 +237,9 @@ export function computeCameraFraming(width: number, height: number): CameraFrami
 
   // Shift look-at slightly down so pagoda roof tip breathes with sky margin above
   // and foreground lake/stepping stones sit clearly above the bottom card edge.
-  const targetY = isPortrait ? 0.85 : isShortLandscape ? 1.45 : 1.15;
-  const targetX = isPortrait ? 2.15 : isShortLandscape ? 1.8 : 0.8;
-  const targetZ = isPortrait ? -3.4 : -3.2;
+  const targetY = isPortrait ? 0.55 : isShortLandscape ? 1.45 : 1.15;
+  const targetX = isPortrait ? 0.55 : isShortLandscape ? 1.8 : 0.8;
+  const targetZ = isPortrait ? -3.2 : -3.2;
 
   const camX = isPortrait ? -0.35 : isShortLandscape ? 0.6 : -0.35;
   const camY = isPortrait ? 4.35 + (dist - 19) * 0.1 : isShortLandscape ? 3.55 : 4.05;

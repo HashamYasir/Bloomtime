@@ -5,10 +5,12 @@ import path from 'node:path';
 import { ALL_BED_IDS, AUDIO_MANIFEST } from './audioManifest';
 import {
   COMPLETED_DUCK_MULTIPLIER,
+  DEFAULT_LAYER_VOLUMES,
   MAX_ACTIVE_BEDS,
   PAUSE_HUSH_MULTIPLIER,
   computeSoundMix,
   computeTransitionFadeMs,
+  sanitizeLayerVolumes,
 } from './soundMix';
 
 const CHECK_POINTS = [0, 0.15, 0.25, 0.35, 0.5, 0.75, 0.9, 1.0];
@@ -209,4 +211,63 @@ test('every manifest asset exists under public/audio with non-empty WebM and MP3
       assert.ok(size > 1000, `suspiciously small audio file: ${rel} (${size} bytes)`);
     }
   }
+});
+
+test('sanitizeLayerVolumes clamps bounds, ignores invalid values, and defaults safely', () => {
+  assert.deepEqual(sanitizeLayerVolumes(null), DEFAULT_LAYER_VOLUMES);
+  assert.deepEqual(sanitizeLayerVolumes('bad'), DEFAULT_LAYER_VOLUMES);
+  assert.deepEqual(
+    sanitizeLayerVolumes({
+      rain: -0.5,
+      water: 1.8,
+      wind: 0.456,
+      birds: Number.NaN,
+      ambience: Infinity,
+    }),
+    {
+      rain: 0,
+      water: 1,
+      wind: 0.46,
+      birds: 1,
+      ambience: 1,
+    },
+  );
+});
+
+test('per-layer volumes scale relative gains cleanly without breaking dry-basin or progression guarantees', () => {
+  const base = computeSoundMix({
+    progress: 0.45,
+    mode: 'focus',
+    status: 'running',
+    weather: 'rain',
+  });
+  const half = computeSoundMix({
+    progress: 0.45,
+    mode: 'focus',
+    status: 'running',
+    weather: 'rain',
+    layerVolumes: { rain: 0.5, water: 0.5, wind: 0, birds: 0 },
+  });
+
+  assert.ok(Math.abs(half.beds['rain-soft'] - base.beds['rain-soft'] * 0.5) < 0.002);
+  assert.ok(Math.abs(half.beds['rain-water'] - base.beds['rain-water'] * 0.5) < 0.002);
+  assert.ok(Math.abs(half.beds['water-flow'] - base.beds['water-flow'] * 0.5) < 0.002);
+  assert.equal(half.beds['air-dawn'], 0);
+  assert.equal(half.beds['air-canopy'], 0);
+  assert.equal(half.beds['reeds-shore'], 0);
+  assert.equal(half.birdWeight, 0);
+  assert.equal(half.birdGain, 0);
+
+  // Even at 100% water slider, dry basin still strictly outputs zero water audio
+  const dryMaxWater = computeSoundMix({
+    progress: 0.1,
+    mode: 'focus',
+    status: 'running',
+    weather: 'rain',
+    layerVolumes: { water: 1, rain: 1 },
+  });
+  assert.equal(dryMaxWater.beds['water-trickle'], 0);
+  assert.equal(dryMaxWater.beds['water-flow'], 0);
+  assert.equal(dryMaxWater.beds['rain-water'], 0);
+  assert.ok(dryMaxWater.beds['rain-soft'] > 0);
 });

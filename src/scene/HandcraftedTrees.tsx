@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { QualityTier } from '../utils/detectSoftwareGl';
-import { growth, staggeredGrowth } from '../utils/growthMath';
+import { computeRainPresence, growth, staggeredGrowth } from '../utils/growthMath';
 import { createTaperedTubeGeometry } from './geometries';
 import { GardenTextureSet } from './textures';
-import { createSeededRng } from './terrain';
-import { computeMood } from './mood';
+import { createSeededRng, groundHeightAt } from './terrain';
+import { computeSeasonalMood } from './mood';
+import { type GardenSeason, getSeasonPalette } from './seasons';
 
 interface HandcraftedTreeProps {
   position: [number, number, number];
@@ -18,6 +19,7 @@ interface HandcraftedTreeProps {
   castShadow: boolean;
   seed: number;
   species: 'sakura' | 'maple';
+  season?: GardenSeason;
 }
 
 interface BranchDef {
@@ -31,9 +33,9 @@ const _dummy = new THREE.Object3D();
 const _color = new THREE.Color();
 
 /**
- * Builds a single crisp 5-petal sakura blossom geometry (20 tris, zero textures)
- * OR a layered star-shaped maple leaf tuft geometry (16 tris) for InstancedMesh
- * rendering of hundreds of handmade blossoms/leaves in ONE draw call!
+ * Soft layered sakura blossom puff (two gently crossed rounded 5-petal rosettes
+ * with upward-blended radial normals) so crowns read like painterly clouds rather
+ * than sharp angular confetti plates.
  */
 function createFivePetalBlossomGeo(): THREE.BufferGeometry {
   const positions: number[] = [];
@@ -41,67 +43,111 @@ function createFivePetalBlossomGeo(): THREE.BufferGeometry {
   const indices: number[] = [];
   let vOff = 0;
 
-  for (let p = 0; p < 5; p++) {
-    const a = (p / 5) * Math.PI * 2;
-    const cosA = Math.cos(a);
-    const sinA = Math.sin(a);
-    const px = -sinA;
-    const pz = cosA;
+  const layers = [
+    { rotY: 0, tilt: 0.14, yOff: 0, scale: 0.82 },
+    { rotY: Math.PI * 0.2, tilt: 0.52, yOff: 0.016, scale: 0.7 },
+  ];
 
-    const rBase = 0.014;
-    const rMid = 0.056;
-    const rTip = 0.088;
-    const wMid = 0.036;
-    const liftMid = 0.016;
-    const liftTip = 0.026;
+  for (const layer of layers) {
+    const cT = Math.cos(layer.tilt);
+    const sT = Math.sin(layer.tilt);
+    for (let p = 0; p < 5; p++) {
+      const a = (p / 5) * Math.PI * 2 + layer.rotY;
+      const cosA = Math.cos(a);
+      const sinA = Math.sin(a);
+      const px = -sinA;
+      const pz = cosA;
 
-    // 4 verts per slightly cupped petal
-    positions.push(
-      cosA * rBase, 0, sinA * rBase,
-      cosA * rMid - px * wMid, liftMid, sinA * rMid - pz * wMid,
-      cosA * rMid + px * wMid, liftMid, sinA * rMid + pz * wMid,
-      cosA * rTip, liftTip, sinA * rTip,
-    );
-    for (let k = 0; k < 4; k++) {
-      normals.push(0, 1, 0);
+      const s = layer.scale;
+      const pts: [number, number, number][] = [
+        [cosA * 0.012 * s, 0.0, sinA * 0.012 * s],
+        [cosA * 0.058 * s - px * 0.044 * s, 0.018 * s, sinA * 0.058 * s - pz * 0.044 * s],
+        [cosA * 0.058 * s + px * 0.044 * s, 0.018 * s, sinA * 0.058 * s + pz * 0.044 * s],
+        [cosA * 0.098 * s - px * 0.026 * s, 0.03 * s, sinA * 0.098 * s - pz * 0.026 * s],
+        [cosA * 0.098 * s + px * 0.026 * s, 0.03 * s, sinA * 0.098 * s + pz * 0.026 * s],
+        [cosA * 0.106 * s, 0.024 * s, sinA * 0.106 * s],
+      ];
+
+      for (const [vx, vy, vz] of pts) {
+        // Gentle tilt on secondary layer for soft 3D volume from every camera angle
+        const ry = vy * cT - vz * sT + layer.yOff;
+        const rz = vy * sT + vz * cT;
+        positions.push(vx, ry, rz);
+        const nx = vx * 2.2;
+        const ny = 0.88;
+        const nz = rz * 2.2;
+        const len = Math.hypot(nx, ny, nz) || 1;
+        normals.push(nx / len, ny / len, nz / len);
+      }
+
+      indices.push(
+        vOff, vOff + 1, vOff + 2,
+        vOff + 1, vOff + 3, vOff + 2,
+        vOff + 2, vOff + 3, vOff + 4,
+        vOff + 3, vOff + 5, vOff + 4,
+      );
+      vOff += 6;
     }
-    indices.push(vOff, vOff + 1, vOff + 3, vOff, vOff + 3, vOff + 2);
-    vOff += 4;
   }
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geo.setIndex(indices);
-  geo.computeVertexNormals();
   return geo;
 }
 
+/**
+ * Soft double-layered palmate Japanese maple leaf cluster with outward-blended
+ * normals so autumn foliage catches sunlight smoothly without harsh facet flicker.
+ */
 function createMapleLeafStarGeo(): THREE.BufferGeometry {
   const positions: number[] = [];
+  const normals: number[] = [];
   const indices: number[] = [];
-  const lobes = 5;
-  positions.push(0, 0.014, 0);
-  for (let i = 0; i < lobes; i++) {
-    const a = ((i / (lobes - 1)) - 0.5) * Math.PI * 1.48;
-    const len = i === 2 ? 0.115 : i === 1 || i === 3 ? 0.095 : 0.068;
-    const w = 0.024;
-    const cosA = Math.cos(a);
-    const sinA = Math.sin(a);
-    const px = -sinA * w;
-    const pz = cosA * w;
-    const base = 1 + i * 3;
-    positions.push(
-      cosA * 0.032 - px, 0.008, sinA * 0.032 - pz,
-      cosA * len, 0.022, sinA * len,
-      cosA * 0.032 + px, 0.008, sinA * 0.032 + pz,
-    );
-    indices.push(0, base, base + 1, 0, base + 1, base + 2);
+  let vOff = 0;
+
+  const layers = [
+    { rotY: 0, yOff: 0, scale: 1.0 },
+    { rotY: Math.PI * 0.35, yOff: 0.024, scale: 0.82 },
+  ];
+
+  for (const layer of layers) {
+    const s = layer.scale;
+    const lobes = 5;
+    positions.push(0, layer.yOff + 0.012 * s, 0);
+    normals.push(0, 1, 0);
+    const centerIdx = vOff;
+    vOff += 1;
+
+    for (let i = 0; i < lobes; i++) {
+      const a = ((i / (lobes - 1)) - 0.5) * Math.PI * 1.48 + layer.rotY;
+      const len = (i === 2 ? 0.125 : i === 1 || i === 3 ? 0.104 : 0.076) * s;
+      const w = 0.03 * s;
+      const cosA = Math.cos(a);
+      const sinA = Math.sin(a);
+      const px = -sinA * w;
+      const pz = cosA * w;
+      const base = vOff;
+      const pts: [number, number, number][] = [
+        [cosA * 0.034 * s - px, layer.yOff + 0.008 * s, sinA * 0.034 * s - pz],
+        [cosA * len, layer.yOff + 0.026 * s, sinA * len],
+        [cosA * 0.034 * s + px, layer.yOff + 0.008 * s, sinA * 0.034 * s + pz],
+      ];
+      for (const [vx, vy, vz] of pts) {
+        positions.push(vx, vy, vz);
+        const nLen = Math.hypot(vx * 1.8, 0.9, vz * 1.8) || 1;
+        normals.push((vx * 1.8) / nLen, 0.9 / nLen, (vz * 1.8) / nLen);
+      }
+      indices.push(centerIdx, base, base + 1, centerIdx, base + 1, base + 2);
+      vOff += 3;
+    }
   }
+
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geo.setIndex(indices);
-  geo.computeVertexNormals();
   return geo;
 }
 
@@ -260,7 +306,8 @@ function buildMapleSkeleton(): { branches: BranchDef[]; cloudCenters: [number, n
   return { branches, cloudCenters };
 }
 
-const SAKURA_PALETTE = ['#FBE1E8', '#F2B8C8', '#E491A9', '#FFF9FA'];
+const SAKURA_PALETTE = ['#FCE3EA', '#F4BCCB', '#E595AD', '#FFF9FA'];
+const SAKURA_PALETTE_ALT = ['#FFF2F5', '#F6CED9', '#ECC0CF', '#FFFFFF'];
 const MAPLE_PALETTE = ['#B83B2E', '#CF5230', '#E07A36', '#EAA042'];
 
 /**
@@ -270,7 +317,7 @@ const MAPLE_PALETTE = ['#B83B2E', '#CF5230', '#E07A36', '#EAA042'];
  *   layered star-shaped crimson/orange/amber maple leaves in ONE draw call
  * - Smooth dawn-to-dusk bloom choreography + subtle fallen petal scatter
  */
-export function HandcraftedTree({
+export const HandcraftedTree = memo(function HandcraftedTree({
   position,
   rotY,
   scale,
@@ -280,7 +327,11 @@ export function HandcraftedTree({
   castShadow,
   seed,
   species,
+  season = 'spring',
 }: HandcraftedTreeProps) {
+  const posX = position[0];
+  const posY = position[1];
+  const posZ = position[2];
   const canopyMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const blossomRef = useRef<THREE.InstancedMesh>(null);
   const canopyGrpRef = useRef<THREE.Group>(null);
@@ -305,10 +356,29 @@ export function HandcraftedTree({
     [species],
   );
 
+  const barkMat = useMemo(
+    () =>
+      new THREE.MeshStandardMaterial({
+        map: textures.barkSakuraMap,
+        bumpMap: textures.barkBump,
+        bumpScale: 0.045,
+        color: species === 'sakura' ? '#92786A' : '#8A7367',
+        roughness: 0.9,
+      }),
+    [textures.barkSakuraMap, textures.barkBump, species],
+  );
+
+  useEffect(() => () => barkMat.dispose(), [barkMat]);
+
   const instances = useMemo(() => {
     const rng = createSeededRng(seed);
     const total = quality === 'low' ? 190 : quality === 'medium' ? 310 : 420;
-    const palette = species === 'sakura' ? SAKURA_PALETTE : MAPLE_PALETTE;
+    const palette =
+      species === 'sakura'
+        ? seed % 2 === 0
+          ? SAKURA_PALETTE_ALT
+          : SAKURA_PALETTE
+        : MAPLE_PALETTE;
     const list: {
       cx: number;
       cy: number;
@@ -375,43 +445,102 @@ export function HandcraftedTree({
     };
   }, [branchGeos, blossomGeo]);
 
-  useEffect(() => {
-    if (blossomRef.current) {
-      instances.forEach((inst, i) => {
-        _dummy.position.set(inst.cx + inst.dx, inst.cy + inst.dy, inst.cz + inst.dz);
-        _dummy.rotation.set(inst.rx, inst.ry, inst.rz);
-        _dummy.scale.setScalar(inst.s);
-        _dummy.updateMatrix();
-        blossomRef.current!.setMatrixAt(i, _dummy.matrix);
-        _color.set(inst.col);
-        blossomRef.current!.setColorAt(i, _color);
-      });
-      blossomRef.current.instanceMatrix.needsUpdate = true;
-      if (blossomRef.current.instanceColor) blossomRef.current.instanceColor.needsUpdate = true;
-      blossomRef.current.computeBoundingSphere();
+  const applyBlossomGrowth = (mesh: THREE.InstancedMesh, p: number) => {
+    const isWinterFrost = season === 'winter';
+    for (let i = 0; i < instances.length; i++) {
+      const inst = instances[i];
+      let localScale: number;
+      let spread: number;
+      if (isWinterFrost) {
+        // Quiet bare frosted branches in winter with sparse delicate snow dusting along upper twigs
+        const keep = i % 5 === 0 || i % 7 === 0;
+        const frost = 0.24 + p * 0.24;
+        localScale = keep ? frost : 0;
+        spread = 0.55 + p * 0.12;
+      } else if (species === 'sakura') {
+        // Completely bare branches when idle/early focus -> swelling buds (34-68%) -> lush outward clouds (45-90%)
+        const bud = staggeredGrowth(p, seed * 1.7 + i * 3.1, 0.34, 0.68, 0.55);
+        const open = staggeredGrowth(p, seed * 2.3 + i * 5.7, 0.45, 0.90, 0.52);
+        localScale = bud > 0 || open > 0 ? bud * 0.36 + open * 0.94 : 0;
+        spread = 0.2 + bud * 0.22 + open * 0.58;
+      } else {
+        // Completely bare branches when idle/early focus -> maple foliage unfurls outward gradually across 35-82%
+        const leaf = staggeredGrowth(p, seed * 1.9 + i * 4.3, 0.35, 0.82, 0.52);
+        localScale = leaf > 0 ? leaf * 1.14 : 0;
+        spread = 0.24 + leaf * 0.76;
+      }
+      _dummy.position.set(
+        inst.cx + inst.dx * spread,
+        inst.cy + inst.dy * spread,
+        inst.cz + inst.dz * spread,
+      );
+      _dummy.rotation.set(inst.rx, inst.ry, inst.rz);
+      _dummy.scale.setScalar(inst.s * localScale);
+      _dummy.updateMatrix();
+      mesh.setMatrixAt(i, _dummy.matrix);
     }
+    mesh.visible = isWinterFrost ? true : p > 0.32;
+    mesh.instanceMatrix.needsUpdate = true;
+  };
 
-    if (fallenRef.current) {
-      fallenPetals.forEach((fp, i) => {
-        _dummy.position.set(fp.x, 0.045, fp.z);
-        _dummy.rotation.set(0, fp.ry, 0);
-        _dummy.scale.setScalar(fp.s);
-        _dummy.updateMatrix();
-        fallenRef.current!.setMatrixAt(i, _dummy.matrix);
-        _color.set(fp.col);
-        fallenRef.current!.setColorAt(i, _color);
-      });
-      fallenRef.current.instanceMatrix.needsUpdate = true;
-      if (fallenRef.current.instanceColor) fallenRef.current.instanceColor.needsUpdate = true;
-      fallenRef.current.computeBoundingSphere();
-    }
-  }, [instances, fallenPetals]);
+  // Initialize & re-tint blossom/leaf colors cleanly whenever season changes
+  useEffect(() => {
+    const mesh = blossomRef.current;
+    if (!mesh) return;
+    const pal = getSeasonPalette(season);
+    const activePalette = species === 'sakura' ? pal.sakuraCanopy : pal.mapleCanopy;
+    instances.forEach((inst, i) => {
+      const hex =
+        season === 'spring'
+          ? inst.col
+          : activePalette[(i * 7 + seed) % activePalette.length];
+      _color.set(hex);
+      mesh.setColorAt(i, _color);
+    });
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    const p = growthRef.current;
+    applyBlossomGrowth(mesh, p);
+    lastBloomScaleRef.current = p;
+    lastCanopyTintRef.current = '';
+    mesh.computeBoundingSphere();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [instances, seed, species, season, growthRef]);
+
+  // Ground fallen petals/leaves independently and re-tint per season
+  useEffect(() => {
+    const mesh = fallenRef.current;
+    if (!mesh) return;
+    const cosR = Math.cos(rotY);
+    const sinR = Math.sin(rotY);
+    const pal = getSeasonPalette(season);
+    const activeFallen = species === 'sakura' ? pal.sakuraFallen : pal.mapleFallen;
+    fallenPetals.forEach((fp, i) => {
+      const wx = posX + (fp.x * cosR + fp.z * sinR) * scale;
+      const wz = posZ + (-fp.x * sinR + fp.z * cosR) * scale;
+      const localY = (groundHeightAt(wx, wz) - (posY - 0.06)) / Math.max(0.1, scale) + 0.032;
+      _dummy.position.set(fp.x, localY, fp.z);
+      _dummy.rotation.set(0, fp.ry, 0);
+      _dummy.scale.setScalar(fp.s);
+      _dummy.updateMatrix();
+      mesh.setMatrixAt(i, _dummy.matrix);
+      _color.set(
+        season === 'spring'
+          ? fp.col
+          : activeFallen[(i * 5 + seed) % activeFallen.length],
+      );
+      mesh.setColorAt(i, _color);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.computeBoundingSphere();
+  }, [fallenPetals, posX, posY, posZ, rotY, scale, season, species, seed]);
 
   const lastCanopyTintRef = useRef('');
 
   useFrame(({ clock }) => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const p = growthRef.current;
-    const m = computeMood(p);
+    const m = computeSeasonalMood(p, season);
     const t = clock.getElapsedTime();
 
     const targetTint = species === 'sakura' ? m.sakuraTint : m.mapleTint;
@@ -420,40 +549,15 @@ export function HandcraftedTree({
       canopyMatRef.current.color.set(targetTint);
     }
 
-    // Update individual blossoms/leaves on smooth staggered waves (zero uniform pop!)
-    if (blossomRef.current && Math.abs(lastBloomScaleRef.current - p) > 0.0025) {
+    // Update individual blossoms/leaves smoothly as progress advances
+    if (blossomRef.current && Math.abs(lastBloomScaleRef.current - p) > 0.001) {
       lastBloomScaleRef.current = p;
-      for (let i = 0; i < instances.length; i++) {
-        const inst = instances[i];
-        let localScale: number;
-        let spread: number;
-        if (species === 'sakura') {
-          // Delicate bare branches with tight twig buds at 0% -> swelling buds (34-68%) -> lush outward clouds (45-90%)
-          const bud = staggeredGrowth(p, seed * 1.7 + i * 3.1, 0.34, 0.68, 0.55);
-          const open = staggeredGrowth(p, seed * 2.3 + i * 5.7, 0.45, 0.90, 0.52);
-          localScale = 0.08 + bud * 0.28 + open * 0.94;
-          spread = 0.2 + bud * 0.22 + open * 0.58;
-        } else {
-          // Maple foliage unfurls outward gradually across 35-82%
-          const leaf = staggeredGrowth(p, seed * 1.9 + i * 4.3, 0.35, 0.82, 0.52);
-          localScale = 0.1 + leaf * 1.04;
-          spread = 0.24 + leaf * 0.76;
-        }
-        _dummy.position.set(
-          inst.cx + inst.dx * spread,
-          inst.cy + inst.dy * spread,
-          inst.cz + inst.dz * spread,
-        );
-        _dummy.rotation.set(inst.rx, inst.ry, inst.rz);
-        _dummy.scale.setScalar(inst.s * localScale);
-        _dummy.updateMatrix();
-        blossomRef.current.setMatrixAt(i, _dummy.matrix);
-      }
-      blossomRef.current.instanceMatrix.needsUpdate = true;
+      applyBlossomGrowth(blossomRef.current, p);
     }
 
     if (canopyGrpRef.current) {
-      canopyGrpRef.current.rotation.z = Math.sin(t * 0.55 + seed * 0.1) * 0.015;
+      const windCalm = 0.62 + 0.38 * computeRainPresence(p);
+      canopyGrpRef.current.rotation.z = Math.sin(t * 0.55 + seed * 0.1) * 0.015 * windCalm;
     }
     if (fallenRef.current) {
       const fallenProgress = growth(p, 0.56, 0.98);
@@ -465,21 +569,11 @@ export function HandcraftedTree({
     }
   });
 
-  const barkTint = species === 'sakura' ? '#A48D80' : '#9E8B7F';
-
   return (
     <group position={[position[0], position[1] - 0.06, position[2]]} rotation={[0, rotY, 0]} scale={scale}>
-      {/* Sculpted gnarled trunk, surface roots & 3-level branching */}
+      {/* Sculpted gnarled trunk, surface roots & 3-level branching (shared bark material) */}
       {branchGeos.map((geo, idx) => (
-        <mesh key={idx} geometry={geo} castShadow={castShadow} receiveShadow={castShadow}>
-          <meshStandardMaterial
-            map={textures.barkSakuraMap}
-            bumpMap={textures.barkBump}
-            bumpScale={0.045}
-            color={barkTint}
-            roughness={0.9}
-          />
-        </mesh>
+        <mesh key={idx} geometry={geo} material={barkMat} castShadow={castShadow} receiveShadow={castShadow} />
       ))}
 
       {/* Instanced 5-petal sakura blossoms / star-shaped maple leaves */}
@@ -512,4 +606,4 @@ export function HandcraftedTree({
       </instancedMesh>
     </group>
   );
-}
+});

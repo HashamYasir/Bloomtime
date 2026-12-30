@@ -18,10 +18,19 @@ import {
 } from './modelPaths';
 import { POND_CENTER } from './layout';
 import type { BambooCulm, GrassInstanceV2, PlantPlacement, RockPlacement } from './terrain';
-import { computeMood } from './mood';
+import { computeSeasonalMood } from './mood';
+import {
+  type GardenSeason,
+  computeWinterSnowAmount,
+  getSeasonPalette,
+} from './seasons';
 
 const _GRASS_COL_A = new THREE.Color('#8BA86B');
 const _GRASS_COL_B = new THREE.Color('#5F804E');
+const _ROOF_BASE_COL = new THREE.Color('#3B4752');
+const _ROOF_SNOW_COL = new THREE.Color('#DCE6F0');
+const _SEASON_COL_A = new THREE.Color();
+const _SEASON_COL_B = new THREE.Color();
 
 // Preload the 8 actively integrated GLB models once into drei's shared cache
 for (const path of ACTIVE_MODEL_PATHS) {
@@ -167,6 +176,7 @@ interface InstancedFlowersGLBProps {
   pondCenter: [number, number];
   quality: QualityTier;
   castShadow: boolean;
+  season?: GardenSeason;
 }
 
 /**
@@ -182,6 +192,7 @@ export function InstancedFlowersGLB({
   pondCenter,
   quality,
   castShadow,
+  season = 'spring',
 }: InstancedFlowersGLBProps) {
   const gltf = useGLTF(MODEL_PATHS.flowers);
   const meshRefs = useRef<(THREE.InstancedMesh | null)[]>([]);
@@ -264,12 +275,20 @@ export function InstancedFlowersGLB({
     return map;
   }, [plants, quality, pondCenter]);
 
+  useEffect(() => {
+    const pal = getSeasonPalette(season);
+    sharedMaterial.color.set(pal.flowerTint);
+    lastFlowerProgressRef.current = -1;
+  }, [season, sharedMaterial]);
+
   const lastFlowerUpdateRef = useRef(-1);
   const lastFlowerProgressRef = useRef(-1);
 
   useFrame(({ clock }) => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const t = clock.getElapsedTime();
     const gNow = growthRef.current;
+    const pal = getSeasonPalette(season);
     const hasActivePulse = pollinationPulsesRef.current.size > 0;
     const progressChanged = Math.abs(gNow - lastFlowerProgressRef.current) > 0.001;
     const minInterval = quality === 'low' ? 0.05 : 0.033;
@@ -312,8 +331,9 @@ export function InstancedFlowersGLB({
         }
 
         const sway = Math.sin(t * 1.28 + data.phase + data.x * 0.75) * (0.022 + pg.stem * 0.032);
-        const sXZ = data.scale * (0.45 + pg.leaves * 0.42 + pg.bloom * 0.18);
-        const sY = data.scale * (0.28 + pg.stem * 0.52 + pg.bloom * 0.22) * (1 + Math.abs(visitNod) * 0.18);
+        const fScale = pal.flowerScale;
+        const sXZ = data.scale * (0.45 + pg.leaves * 0.42 + pg.bloom * 0.18) * fScale;
+        const sY = data.scale * (0.28 + pg.stem * 0.52 + pg.bloom * 0.22) * (1 + Math.abs(visitNod) * 0.18) * fScale;
 
         _dummy.position.set(data.x, data.y - 0.025, data.z);
         _dummy.rotation.set(
@@ -463,11 +483,13 @@ export function InstancedBambooGLB({
   growthRef,
   quality,
   castShadow,
+  season = 'spring',
 }: {
   culms: BambooCulm[];
   growthRef: React.MutableRefObject<number>;
   quality: QualityTier;
   castShadow: boolean;
+  season?: GardenSeason;
 }) {
   const gltf = useGLTF(MODEL_PATHS.bamboo);
   const meshRef = useRef<THREE.InstancedMesh>(null);
@@ -497,18 +519,19 @@ export function InstancedBambooGLB({
   useEffect(() => {
     const mesh = meshRef.current;
     if (!mesh || clumps.length === 0) return;
+    const bambooTints = getSeasonPalette(season).bambooTints;
     clumps.forEach((_, idx) => {
-      // Muted authentic jade-olive bamboo tones
-      _colorTmp.set(idx % 3 === 0 ? '#6E895C' : idx % 3 === 1 ? '#5D774C' : '#7C9866');
+      _colorTmp.set(bambooTints[idx % bambooTints.length]);
       mesh.setColorAt(idx, _colorTmp);
     });
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  }, [clumps]);
+  }, [clumps, season]);
 
   const lastBambooUpdateRef = useRef(-1);
   const lastBambooProgressRef = useRef(-1);
 
   useFrame(({ clock }) => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const mesh = meshRef.current;
     if (!mesh || clumps.length === 0) return;
     const t = clock.getElapsedTime();
@@ -529,13 +552,14 @@ export function InstancedBambooGLB({
         0.72,
         1,
       );
-      const hScale = (c.height / MODEL_TARGET_HEIGHTS.bamboo) * grow;
-      const wScale = 0.42 + (i % 3) * 0.05;
-      const swayX = Math.sin(t * 0.68 + c.phase + c.x * 0.4) * 0.018;
-      const swayZ = Math.cos(t * 0.56 + c.phase) * 0.014;
+      const heightVar = 0.94 + ((i * 37) % 10) * 0.02;
+      const hScale = (c.height / MODEL_TARGET_HEIGHTS.bamboo) * grow * heightVar;
+      const wScale = 0.4 + (i % 3) * 0.055;
+      const swayX = Math.sin(t * 0.68 + c.phase + c.x * 0.4) * 0.022;
+      const swayZ = Math.cos(t * 0.56 + c.phase) * 0.018;
 
       _dummy.position.set(c.x, c.y - 0.1, c.z);
-      _dummy.rotation.set(c.leanX * 0.25 + swayX, c.phase * 1.7, c.leanZ * 0.25 + swayZ);
+      _dummy.rotation.set(c.leanX * 0.78 + swayX, c.phase * 1.7, c.leanZ * 0.72 + swayZ);
       _dummy.scale.set(wScale, hScale, wScale);
       _dummy.updateMatrix();
       mesh.setMatrixAt(i, _dummy.matrix);
@@ -632,13 +656,19 @@ export function PragodaGLB({
   rotY,
   scale,
   castShadow,
+  season = 'spring',
+  growthRef,
 }: {
   position: [number, number, number];
   rotY: number;
   scale: number;
   castShadow: boolean;
+  season?: GardenSeason;
+  growthRef?: React.MutableRefObject<number>;
 }) {
   const gltf = useGLTF(MODEL_PATHS.pragoda);
+  const roofMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const lastSnowRef = useRef(-1);
 
   const merged = useMemo(() => {
     gltf.scene.updateMatrixWorld(true);
@@ -696,6 +726,21 @@ export function PragodaGLB({
     };
   }, [merged]);
 
+  useFrame(() => {
+    if (!roofMatRef.current) return;
+    const p = growthRef ? growthRef.current : 0;
+    const snow = computeWinterSnowAmount(p, season);
+    if (Math.abs(snow - lastSnowRef.current) < 0.004) return;
+    lastSnowRef.current = snow;
+    _colorTmp.copy(_ROOF_BASE_COL).lerp(_ROOF_SNOW_COL, snow * 0.72);
+    roofMatRef.current.color.copy(_colorTmp);
+    roofMatRef.current.roughness = THREE.MathUtils.lerp(0.64, 0.88, snow);
+  });
+
+  useEffect(() => {
+    lastSnowRef.current = -1;
+  }, [season]);
+
   return (
     <group
       name="temple-pagoda-glb"
@@ -705,17 +750,17 @@ export function PragodaGLB({
     >
       {merged.darkWoodGeo && (
         <mesh geometry={merged.darkWoodGeo} castShadow={castShadow} receiveShadow={castShadow}>
-          <meshStandardMaterial color="#593B2A" roughness={0.86} metalness={0} />
+          <meshStandardMaterial color="#563928" roughness={0.84} metalness={0} />
         </mesh>
       )}
       {merged.warmTrimGeo && (
         <mesh geometry={merged.warmTrimGeo} castShadow={castShadow} receiveShadow={castShadow}>
-          <meshStandardMaterial color="#C5986A" roughness={0.78} metalness={0} />
+          <meshStandardMaterial color="#BE9368" roughness={0.76} metalness={0} />
         </mesh>
       )}
       {merged.roofGeo && (
         <mesh geometry={merged.roofGeo} castShadow={castShadow} receiveShadow={castShadow}>
-          <meshStandardMaterial color="#3E4952" roughness={0.74} metalness={0} />
+          <meshStandardMaterial ref={roofMatRef} color="#3B4752" roughness={0.64} metalness={0.04} />
         </mesh>
       )}
     </group>
@@ -760,11 +805,13 @@ export function InstancedGrassClumpsGLB({
   growthRef,
   quality,
   castShadow,
+  season = 'spring',
 }: {
   grass: GrassInstanceV2[];
   growthRef: React.MutableRefObject<number>;
   quality: QualityTier;
   castShadow: boolean;
+  season?: GardenSeason;
 }) {
   const gltf = useGLTF(MODEL_PATHS.grass);
   const meshARef = useRef<THREE.InstancedMesh>(null);
@@ -820,7 +867,13 @@ export function InstancedGrassClumpsGLB({
   const lastGrassUpdateRef = useRef(-1);
   const lastGrassProgressRef = useRef(-1);
 
+  useEffect(() => {
+    lastTintRef.current = '';
+    lastGrassProgressRef.current = -1;
+  }, [season]);
+
   useFrame(({ clock }) => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     if (clumps.length === 0) return;
     const t = clock.getElapsedTime();
     const p = growthRef.current;
@@ -831,15 +884,19 @@ export function InstancedGrassClumpsGLB({
     lastGrassUpdateRef.current = t;
     lastGrassProgressRef.current = p;
 
-    const m = computeMood(p);
-    if (lastTintRef.current !== m.grassTint) {
-      lastTintRef.current = m.grassTint;
+    const m = computeSeasonalMood(p, season);
+    const pal = getSeasonPalette(season);
+    const tintKey = `${season}:${m.grassTint}`;
+    if (lastTintRef.current !== tintKey) {
+      lastTintRef.current = tintKey;
+      const gA = season === 'spring' ? _GRASS_COL_A : _SEASON_COL_A.set(pal.grassColors[0]);
+      const gB = season === 'spring' ? _GRASS_COL_B : _SEASON_COL_B.set(pal.grassColors[1] ?? pal.grassColors[0]);
       if (matARef.current) {
-        _colorTmp.set(m.grassTint).multiply(_GRASS_COL_A);
+        _colorTmp.set(m.grassTint).multiply(gA);
         matARef.current.color.copy(_colorTmp);
       }
       if (matBRef.current) {
-        _colorTmp.set(m.grassTint).multiply(_GRASS_COL_B);
+        _colorTmp.set(m.grassTint).multiply(gB);
         matBRef.current.color.copy(_colorTmp);
       }
     }

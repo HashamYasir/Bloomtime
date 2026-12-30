@@ -4,13 +4,15 @@ import * as THREE from 'three';
 import { computeRainPresence } from '../utils/growthMath';
 import { WeatherMode } from '../utils/timerMath';
 import { LIGHTING_CONFIG } from './lightingConfig';
-import { computeMood } from './mood';
+import { computeSeasonalMood } from './mood';
+import type { GardenSeason } from './seasons';
 
 interface SunLensFlareProps {
   growthRef: React.MutableRefObject<number>;
   bloomBoostRef?: React.MutableRefObject<number>;
   weather: WeatherMode;
   isBreakMode?: boolean;
+  season?: GardenSeason;
 }
 
 interface FlareGhostSpec {
@@ -25,15 +27,15 @@ interface FlareGhostSpec {
 
 const FLARE_SPECS: readonly FlareGhostSpec[] = [
   // Gentle atmospheric veiling glow hugging the sun on the lens
-  { axisT: 1.0, size: 0.86, color: '#FFE0B2', opacity: 0.28, kind: 'halo' },
+  { axisT: 1.0, size: 0.84, color: '#FFE0B2', opacity: 0.23, kind: 'halo' },
   // Soft cinematic horizontal anamorphic sunlight reflection sheen
-  { axisT: 1.0, size: 1.18, color: '#FFD6A2', opacity: 0.2, kind: 'streak' },
+  { axisT: 1.0, size: 1.12, color: '#FFD6A2', opacity: 0.14, kind: 'streak' },
   // Delicate warm bokeh ghosts trailing smoothly along the optical axis
-  { axisT: 0.56, size: 0.16, color: '#FFDEA8', opacity: 0.11, kind: 'bokeh' },
-  { axisT: 0.22, size: 0.1, color: '#F5C4A8', opacity: 0.085, kind: 'ring' },
-  { axisT: -0.18, size: 0.2, color: '#E2D0DC', opacity: 0.072, kind: 'bokeh' },
-  { axisT: -0.48, size: 0.13, color: '#F5C2AC', opacity: 0.075, kind: 'bokeh' },
-  { axisT: -0.78, size: 0.24, color: '#EBC0C6', opacity: 0.06, kind: 'ring' },
+  { axisT: 0.56, size: 0.15, color: '#FFDEA8', opacity: 0.085, kind: 'bokeh' },
+  { axisT: 0.22, size: 0.095, color: '#F5C4A8', opacity: 0.065, kind: 'ring' },
+  { axisT: -0.18, size: 0.19, color: '#E2D0DC', opacity: 0.056, kind: 'bokeh' },
+  { axisT: -0.48, size: 0.12, color: '#F5C2AC', opacity: 0.058, kind: 'bokeh' },
+  { axisT: -0.78, size: 0.22, color: '#EBC0C6', opacity: 0.045, kind: 'ring' },
 ];
 
 function createSoftGlowTexture(): THREE.CanvasTexture {
@@ -138,6 +140,7 @@ export function SunLensFlare({
   bloomBoostRef,
   weather,
   isBreakMode = false,
+  season = 'spring',
 }: SunLensFlareProps) {
   const { camera } = useThree();
   const groupRef = useRef<THREE.Group>(null);
@@ -190,7 +193,7 @@ export function SunLensFlare({
     }
 
     const p = growthRef.current;
-    const m = computeMood(p);
+    const m = computeSeasonalMood(p, season);
     const rainPresence = weather === 'rain' ? computeRainPresence(p) : 0;
     const weatherTransmission =
       weather === 'rain'
@@ -279,7 +282,7 @@ export function SunLensFlare({
       }
 
       mat.color.set(spec.color).lerp(scratch.tmpCol, 0.25);
-      mat.opacity = Math.min(0.48, spec.opacity * finalStrength);
+      mat.opacity = Math.min(0.38, spec.opacity * finalStrength);
     }
   });
 

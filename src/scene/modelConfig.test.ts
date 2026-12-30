@@ -5,6 +5,7 @@ import {
   ALL_FLOWER_VARIATION_NAMES,
   EXCLUDED_MODEL_PATHS,
   FLOWER_CLUMP_NAMES,
+  LIVING_MODEL_PATHS,
   MODEL_PATHS,
   computeFootprintTransform,
   computeNormalizedScaleAndOffset,
@@ -119,5 +120,22 @@ test('selectSpacedIndices keeps minimum separation for multi-stalk bamboo clumps
     for (let j = i + 1; j < spaced.length; j++) {
       assert.ok(Math.hypot(spaced[i].x - spaced[j].x, spaced[i].z - spaced[j].z) >= 1.0);
     }
+  }
+});
+
+test('LIVING_MODEL_PATHS registers all 7 exact living garden GLB files lazily', () => {
+  assert.equal(LIVING_MODEL_PATHS.length, 7);
+  const expected = [
+    '/models/sleeping_cat.glb',
+    '/models/egret.glb',
+    '/models/heron.glb',
+    '/models/deer.glb',
+    '/models/sparrow.glb',
+    '/models/rabbit.glb',
+    '/models/angel_statue.glb',
+  ];
+  for (const p of expected) {
+    assert.ok(LIVING_MODEL_PATHS.includes(p as never), `Missing ${p} in LIVING_MODEL_PATHS`);
+    assert.ok(!ACTIVE_MODEL_PATHS.includes(p as never), `${p} should be lazy-loaded, not in startup ACTIVE_MODEL_PATHS`);
   }
 });

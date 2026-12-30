@@ -21,6 +21,14 @@ export const MODEL_PATHS = {
   stonePathway: '/models/Stone_Pathway.glb',
   toriGate: '/models/tori_gate.glb',
   grass: '/models/grass.glb',
+  // Living Garden environment GLBs (lazy-loaded after core garden & timer boot)
+  sleepingCat: '/models/sleeping_cat.glb',
+  egret: '/models/egret.glb',
+  heron: '/models/heron.glb',
+  deer: '/models/deer.glb',
+  sparrow: '/models/sparrow.glb',
+  rabbit: '/models/rabbit.glb',
+  angelStatue: '/models/angel_statue.glb',
 } as const;
 
 export const ACTIVE_MODEL_PATHS = [
@@ -32,6 +40,17 @@ export const ACTIVE_MODEL_PATHS = [
   MODEL_PATHS.pragoda,
   MODEL_PATHS.rocks,
   MODEL_PATHS.grass,
+] as const;
+
+/** Secondary living-garden GLBs loaded lazily before their growth appearance window. */
+export const LIVING_MODEL_PATHS = [
+  MODEL_PATHS.sleepingCat,
+  MODEL_PATHS.egret,
+  MODEL_PATHS.heron,
+  MODEL_PATHS.deer,
+  MODEL_PATHS.sparrow,
+  MODEL_PATHS.rabbit,
+  MODEL_PATHS.angelStatue,
 ] as const;
 
 export const EXCLUDED_MODEL_PATHS = [
@@ -82,6 +101,13 @@ export const MODEL_TARGET_HEIGHTS = {
   stonePathwayHeight: 0.07,
   toriGate: 2.38,
   grassHeight: 0.34,
+  sleepingCatSpan: 0.48,
+  egretHeight: 0.84,
+  heronHeight: 0.9,
+  deerHeight: 1.48,
+  sparrowSpan: 0.22,
+  rabbitHeight: 0.32,
+  angelStatueHeight: 1.18,
 } as const;
 
 export interface NormalizationResult {

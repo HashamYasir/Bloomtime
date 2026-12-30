@@ -22,6 +22,7 @@ interface UseFocusRemindersArgs {
   gardenSeed: number;
   settingsOpen: boolean;
   customOpen: boolean;
+  controlsHidden: boolean;
 }
 
 export interface ActiveReminderToast {
@@ -167,6 +168,18 @@ export function useFocusReminders(args: UseFocusRemindersArgs): ActiveReminderTo
     }
   }, [args.remindersEnabled, clearToastTimers]);
 
+  // Dismiss any visible toast immediately when the user enters explicit Hide mode
+  useEffect(() => {
+    if (args.controlsHidden) {
+      trackerRef.current = {
+        ...trackerRef.current,
+        events: [],
+      };
+      clearToastTimers();
+      setToast(null);
+    }
+  }, [args.controlsHidden, clearToastTimers]);
+
   // Reschedule future random target cleanly if user changes frequency mid-session
   const prevFreqRef = useRef<ReminderFrequency>(args.reminderFrequency);
   useEffect(() => {
@@ -201,6 +214,7 @@ export function useFocusReminders(args: UseFocusRemindersArgs): ActiveReminderTo
           durationMs: a.durationMs,
           tabHidden: typeof document !== 'undefined' && document.hidden,
           dialogOrInputActive: a.settingsOpen || a.customOpen || isTypingInField(),
+          controlsHidden: a.controlsHidden,
         },
         nowWall,
         Math.random,
@@ -243,6 +257,7 @@ export function useFocusReminders(args: UseFocusRemindersArgs): ActiveReminderTo
           durationMs: a.durationMs,
           tabHidden: typeof document !== 'undefined' && document.hidden,
           dialogOrInputActive: a.settingsOpen || a.customOpen || isTypingInField(),
+          controlsHidden: a.controlsHidden,
         },
         nowWall,
         Math.random,

@@ -5,6 +5,7 @@ export interface TopDownCaptureRequest {
   quality: QualityTier;
   progress: number;
   isBreakMode: boolean;
+  enlarged?: boolean;
 }
 
 export interface TopDownResolution {
@@ -13,10 +14,15 @@ export interface TopDownResolution {
 }
 
 /**
- * Exact internal capture resolutions for the orthographic top-down view:
- * High 640x384, Balanced 480x288, Low 320x192 (all 1.667:1 ≈ 1.65:1).
+ * Exact internal capture resolutions for the orthographic top-down view (all 1.667:1 ≈ 1.65:1).
+ * Enlarged mode captures slightly crisper detail while keeping miniature captures lightweight.
  */
-export function getTopDownResolution(quality: QualityTier): TopDownResolution {
+export function getTopDownResolution(quality: QualityTier, enlarged = false): TopDownResolution {
+  if (enlarged) {
+    if (quality === 'high') return { width: 800, height: 480 };
+    if (quality === 'medium') return { width: 640, height: 384 };
+    return { width: 420, height: 252 };
+  }
   if (quality === 'high') return { width: 640, height: 384 };
   if (quality === 'medium') return { width: 480, height: 288 };
   return { width: 320, height: 192 };

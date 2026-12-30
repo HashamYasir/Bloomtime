@@ -21,7 +21,12 @@ import {
 import { TaikoBridge } from './TaikoBridge';
 import { MyojinToriiGate } from './MyojinToriiGate';
 import { LIGHTING_CONFIG } from './lightingConfig';
-import { computeBreakMood, computeMood } from './mood';
+import { computeBreakMood, computeSeasonalMood } from './mood';
+import {
+  type GardenSeason,
+  computeWinterSnowAmount,
+  getSeasonPalette,
+} from './seasons';
 
 function createLanternGlowTexture(): THREE.CanvasTexture {
   const size = 128;
@@ -46,25 +51,55 @@ function GlbStoneLanterns({
   lanternHalosRef,
   lanternSpriteMatsRef,
   lanternPoolMatsRef,
-  lanternsLitByTask,
+  step1Done,
+  step2Done,
+  step3Done,
   castShadow,
 }: {
   lanternMatsRef: React.MutableRefObject<(THREE.MeshStandardMaterial | null)[]>;
   lanternHalosRef: React.MutableRefObject<(THREE.Object3D | null)[]>;
   lanternSpriteMatsRef: React.MutableRefObject<(THREE.SpriteMaterial | null)[]>;
   lanternPoolMatsRef: React.MutableRefObject<(THREE.MeshBasicMaterial | null)[]>;
-  lanternsLitByTask: boolean;
+  step1Done: boolean;
+  step2Done: boolean;
+  step3Done: boolean;
   glowCol: string;
   castShadow: boolean;
 }) {
   const { stoneGeo, fireboxGeo, glassGeo } = useNormalizedStoneLantern();
   const glowTex = useMemo(() => createLanternGlowTexture(), []);
+  const shared = useMemo(
+    () => ({
+      stoneMat: new THREE.MeshStandardMaterial({ color: '#969285', roughness: 0.9, metalness: 0 }),
+      glassMat: new THREE.MeshStandardMaterial({
+        color: '#FFF2D6',
+        transparent: true,
+        opacity: 0.28,
+        roughness: 0.2,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+      poolGeo: new THREE.PlaneGeometry(1.9, 1.9),
+    }),
+    [],
+  );
   useEffect(() => () => glowTex.dispose(), [glowTex]);
+  useEffect(
+    () => () => {
+      shared.stoneMat.dispose();
+      shared.glassMat.dispose();
+      shared.poolGeo.dispose();
+    },
+    [shared],
+  );
+
+  const rewardFlags = [step1Done, step2Done, step3Done];
 
   return (
     <group name="stone-lanterns-glb">
       {LANTERN_SPOTS.map((l, idx) => {
         const ly = groundHeightAt(l.x, l.z);
+        const litByTask = l.isReward && Boolean(rewardFlags[idx]);
         return (
           <group
             key={`tl-glb-${idx}`}
@@ -73,9 +108,12 @@ function GlbStoneLanterns({
             scale={l.scale * 0.9}
           >
             {stoneGeo && (
-              <mesh geometry={stoneGeo} castShadow={castShadow} receiveShadow={castShadow}>
-                <meshStandardMaterial color="#969285" roughness={0.9} metalness={0} />
-              </mesh>
+              <mesh
+                geometry={stoneGeo}
+                material={shared.stoneMat}
+                castShadow={castShadow}
+                receiveShadow={castShadow}
+              />
             )}
             {fireboxGeo && (
               <mesh geometry={fireboxGeo}>
@@ -91,18 +129,7 @@ function GlbStoneLanterns({
                 />
               </mesh>
             )}
-            {glassGeo && (
-              <mesh geometry={glassGeo}>
-                <meshStandardMaterial
-                  color="#FFF2D6"
-                  transparent
-                  opacity={0.28}
-                  roughness={0.2}
-                  depthWrite={false}
-                  side={THREE.DoubleSide}
-                />
-              </mesh>
-            )}
+            {glassGeo && <mesh geometry={glassGeo} material={shared.glassMat} />}
             <group
               ref={(el) => {
                 lanternHalosRef.current[idx] = el;
@@ -116,7 +143,7 @@ function GlbStoneLanterns({
                     lanternSpriteMatsRef.current[idx] = el;
                   }}
                   map={glowTex}
-                  color={l.isReward && lanternsLitByTask ? '#FFD870' : '#FFB856'}
+                  color={litByTask ? '#FFD870' : '#FFB856'}
                   transparent
                   opacity={0}
                   blending={THREE.AdditiveBlending}
@@ -124,8 +151,7 @@ function GlbStoneLanterns({
                 />
               </sprite>
               {/* Soft feathered amber ground light pool beneath the lantern */}
-              <mesh position={[0, 0.058, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-                <planeGeometry args={[1.9, 1.9]} />
+              <mesh geometry={shared.poolGeo} position={[0, 0.058, 0]} rotation={[-Math.PI / 2, 0, 0]}>
                 <meshBasicMaterial
                   ref={(el) => {
                     lanternPoolMatsRef.current[idx] = el;
@@ -149,10 +175,13 @@ function GlbStoneLanterns({
 interface JapaneseVillageProps {
   textures: GardenTextureSet;
   growthRef: React.MutableRefObject<number>;
-  completedSteps: number;
+  step1Done: boolean;
+  step2Done: boolean;
+  step3Done: boolean;
   reducedMotion: boolean;
   castShadow: boolean;
   isBreakMode?: boolean;
+  season?: GardenSeason;
 }
 
 const VILLAGER_DATA = [
@@ -171,6 +200,7 @@ function VillagerActor({
 }) {
   const grpRef = useRef<THREE.Group>(null);
   useFrame(({ clock }) => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const grp = grpRef.current;
     if (!grp) return;
     const g = computeGardenGrowth(growthRef.current);
@@ -219,22 +249,66 @@ function VillagerActor({
 export function JapaneseVillage({
   textures,
   growthRef,
-  completedSteps,
+  step1Done,
+  step2Done,
+  step3Done,
   reducedMotion,
   castShadow,
   isBreakMode = false,
+  season = 'spring',
 }: JapaneseVillageProps) {
   const windowMatsRef = useRef<(THREE.MeshStandardMaterial | null)[]>([]);
   const lanternMatsRef = useRef<(THREE.MeshStandardMaterial | null)[]>([]);
   const lanternHalosRef = useRef<(THREE.Object3D | null)[]>([]);
   const lanternSpriteMatsRef = useRef<(THREE.SpriteMaterial | null)[]>([]);
   const lanternPoolMatsRef = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
+  const houseRoofMatsRef = useRef<(THREE.MeshStandardMaterial | null)[]>([]);
+  const pagodaRoofMatsRef = useRef<(THREE.MeshStandardMaterial | null)[]>([]);
   const pagodaGroupRef = useRef<THREE.Group>(null);
   const villageGroupRef = useRef<THREE.Group>(null);
   const wisteriaRef = useRef<THREE.Group>(null);
+  const wisteriaClusterRefs = useRef<(THREE.Group | null)[]>([]);
   const steamRefs = useRef<(THREE.Mesh | null)[]>([]);
+  const roofTmpCol = useMemo(() => new THREE.Color(), []);
+  const roofSnowCol = useMemo(() => new THREE.Color('#DCE6F0'), []);
+  const roofBaseColors = useMemo(() => VILLAGE_HOUSES.map((h) => new THREE.Color(h.roofColor)), []);
+  const pagodaBaseRoofCol = useMemo(() => new THREE.Color('#9AA8B5'), []);
+  const lastVillageSnowRef = useRef(-1);
+
+  const WISTERIA_CLUSTERS = useMemo(
+    () => [
+      { x: -0.82, z: 0.36, len: 0.72, phase: 0.2, tint: 0 },
+      { x: -0.68, z: -0.22, len: 0.86, phase: 1.1, tint: 1 },
+      { x: -0.52, z: 0.42, len: 0.92, phase: 2.3, tint: 2 },
+      { x: -0.44, z: -0.04, len: 0.78, phase: 0.7, tint: 0 },
+      { x: -0.26, z: 0.34, len: 0.96, phase: 1.8, tint: 1 },
+      { x: -0.18, z: -0.32, len: 0.7, phase: 3.0, tint: 2 },
+      { x: -0.02, z: 0.14, len: 0.88, phase: 0.4, tint: 0 },
+      { x: 0.14, z: 0.4, len: 0.84, phase: 2.6, tint: 2 },
+      { x: 0.24, z: -0.22, len: 0.74, phase: 1.4, tint: 1 },
+      { x: 0.38, z: 0.18, len: 0.9, phase: 3.5, tint: 0 },
+      { x: 0.52, z: -0.34, len: 0.68, phase: 0.9, tint: 2 },
+      { x: 0.64, z: 0.34, len: 0.82, phase: 2.1, tint: 1 },
+      { x: 0.76, z: -0.08, len: 0.72, phase: 1.7, tint: 0 },
+      { x: 0.84, z: 0.22, len: 0.6, phase: 2.9, tint: 2 },
+    ],
+    [],
+  );
 
   const geos = useMemo(() => {
+    // Tapered hanging raceme plane anchored at top edge (y=0) extending down to y=-1
+    const wisteriaRaceme = new THREE.PlaneGeometry(0.3, 1, 2, 3);
+    const wPos = wisteriaRaceme.attributes.position;
+    for (let i = 0; i < wPos.count; i++) {
+      const px = wPos.getX(i);
+      const py = wPos.getY(i);
+      const drop = 0.5 - py;
+      const taper = THREE.MathUtils.lerp(1.06, 0.44, drop * drop);
+      const curve = Math.sin(drop * Math.PI) * 0.025;
+      wPos.setXYZ(i, px * taper, py - 0.5, curve);
+    }
+    wisteriaRaceme.computeVertexNormals();
+
     return {
       pagodaRoof: createCurvedRoofGeometry(1.48, 1.48, 0.62, 6),
       houseRoof: createCurvedRoofGeometry(1.18, 1.06, 0.78, 6),
@@ -242,8 +316,65 @@ export function JapaneseVillage({
       kasagiCap: createCurvedKasagiGeometry(2.74, 0.075, 0.29, 0.2, 14),
       lanternRoof: createCurvedRoofGeometry(0.24, 0.24, 0.16, 4),
       vineCluster: createFoliageCardClusterGeometry(0.75, 0.14, 0.42),
+      wisteriaRaceme,
     };
   }, []);
+
+  const sharedVillageMats = useMemo(() => {
+    const pergolaWood = new THREE.MeshStandardMaterial({
+      map: textures.woodMap,
+      color: '#7A5A42',
+      roughness: 0.86,
+    });
+    const pergolaRafter = new THREE.MeshStandardMaterial({
+      map: textures.woodMap,
+      color: '#8B6A50',
+      roughness: 0.86,
+    });
+    const vineMat = new THREE.MeshStandardMaterial({
+      map: textures.pineNeedleMap,
+      alphaTest: 0.38,
+      color: '#C5DEB8',
+      roughness: 0.86,
+      side: THREE.DoubleSide,
+    });
+    const wisteriaTints = [
+      new THREE.MeshStandardMaterial({
+        map: textures.wisteriaSprayMap,
+        alphaTest: 0.32,
+        color: '#F6EEFF',
+        roughness: 0.58,
+        side: THREE.DoubleSide,
+      }),
+      new THREE.MeshStandardMaterial({
+        map: textures.wisteriaSprayMap,
+        alphaTest: 0.32,
+        color: '#DFCAFA',
+        roughness: 0.6,
+        side: THREE.DoubleSide,
+      }),
+      new THREE.MeshStandardMaterial({
+        map: textures.wisteriaSprayMap,
+        alphaTest: 0.32,
+        color: '#CCB2F0',
+        roughness: 0.62,
+        side: THREE.DoubleSide,
+      }),
+    ];
+    const foundationStone = new THREE.MeshStandardMaterial({
+      map: textures.stoneMap,
+      bumpMap: textures.stoneBump,
+      bumpScale: 0.024,
+      color: '#84867A',
+      roughness: 0.93,
+    });
+    const engawaPost = new THREE.MeshStandardMaterial({
+      map: textures.woodMap,
+      color: '#4F392A',
+      roughness: 0.88,
+    });
+    return { pergolaWood, pergolaRafter, vineMat, wisteriaTints, foundationStone, engawaPost };
+  }, [textures]);
 
   useEffect(() => {
     return () => {
@@ -251,16 +382,69 @@ export function JapaneseVillage({
     };
   }, [geos]);
 
+  useEffect(() => {
+    return () => {
+      sharedVillageMats.pergolaWood.dispose();
+      sharedVillageMats.pergolaRafter.dispose();
+      sharedVillageMats.vineMat.dispose();
+      sharedVillageMats.wisteriaTints.forEach((m) => m.dispose());
+      sharedVillageMats.foundationStone.dispose();
+      sharedVillageMats.engawaPost.dispose();
+    };
+  }, [sharedVillageMats]);
+
   const pagodaY = useMemo(() => groundHeightAt(PAGODA_ANCHOR.x, PAGODA_ANCHOR.z), []);
   const toriiY = useMemo(() => groundHeightAt(TORII_ANCHOR.x, TORII_ANCHOR.z), []);
   const wisteriaY = useMemo(() => groundHeightAt(WISTERIA_ANCHOR.x, WISTERIA_ANCHOR.z), []);
-  const lanternsLitByTask = completedSteps >= 2;
+  const rewardFlags = [step1Done, step2Done, step3Done];
   const glowCol = JAPANESE_THEME.lanternGlow;
 
+  useEffect(() => {
+    const pal = getSeasonPalette(season);
+    const baseWisteria = ['#F6EEFF', '#DFCAFA', '#CCB2F0'];
+    const baseCol = new THREE.Color();
+    const tintCol = new THREE.Color(pal.wisteriaTint);
+    sharedVillageMats.wisteriaTints.forEach((mat, idx) => {
+      baseCol.set(baseWisteria[idx % baseWisteria.length]);
+      if (season !== 'spring') baseCol.multiply(tintCol);
+      mat.color.copy(baseCol);
+    });
+    sharedVillageMats.vineMat.color.set(
+      season === 'spring'
+        ? '#C5DEB8'
+        : season === 'summer'
+          ? '#9FC896'
+          : season === 'autumn'
+            ? '#B59668'
+            : '#C9D3DC',
+    );
+    lastVillageSnowRef.current = -1;
+  }, [season, sharedVillageMats]);
+
   useFrame(({ clock }) => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const t = clock.getElapsedTime();
     const g = computeGardenGrowth(growthRef.current);
-    const m = isBreakMode ? computeBreakMood() : computeMood(growthRef.current);
+    const m = isBreakMode ? computeBreakMood() : computeSeasonalMood(growthRef.current, season);
+    const pal = getSeasonPalette(season);
+    const snow = computeWinterSnowAmount(growthRef.current, season);
+
+    // Subtle snow blanket on kawara roofs in winter (Torii pillars, shoji & lanterns remain crisp)
+    if (Math.abs(snow - lastVillageSnowRef.current) > 0.004) {
+      lastVillageSnowRef.current = snow;
+      houseRoofMatsRef.current.forEach((mat, i) => {
+        if (!mat) return;
+        roofTmpCol.copy(roofBaseColors[i] ?? pagodaBaseRoofCol).lerp(roofSnowCol, snow * 0.72);
+        mat.color.copy(roofTmpCol);
+        mat.roughness = THREE.MathUtils.lerp(0.72, 0.9, snow);
+      });
+      pagodaRoofMatsRef.current.forEach((mat) => {
+        if (!mat) return;
+        roofTmpCol.copy(pagodaBaseRoofCol).lerp(roofSnowCol, snow * 0.72);
+        mat.color.copy(roofTmpCol);
+        mat.roughness = THREE.MathUtils.lerp(0.72, 0.9, snow);
+      });
+    }
 
     // Subtle independent grounded settles for village (55-86%) and pagoda (58-88%)
     if (pagodaGroupRef.current) {
@@ -279,12 +463,12 @@ export function JapaneseVillage({
       mat.emissiveIntensity = THREE.MathUtils.lerp(0.03, LIGHTING_CONFIG.emissive.windowBaseBloom, winLevel);
     });
 
-    // Continuous overlapping per-lantern glow (no binary integer pops!)
+    // Continuous overlapping per-lantern glow (each reward lantern reacts to its own Focus Path stone)
     lanternMatsRef.current.forEach((mat, i) => {
       if (!mat) return;
-      const isReward = LANTERN_SPOTS[i]?.isReward;
+      const isRewardLit = Boolean(LANTERN_SPOTS[i]?.isReward && rewardFlags[i]);
       const level = isBreakMode ? 1 : m.lanternLevels[i] ?? 0;
-      const boost = isReward && lanternsLitByTask ? LIGHTING_CONFIG.emissive.lanternStep2Boost : 0;
+      const boost = isRewardLit ? LIGHTING_CONFIG.emissive.lanternStep2Boost : 0;
       const flicker = level > 0.05 || boost > 0 ? Math.sin(t * 3.1 + i * 1.7) * 0.05 * Math.max(level, boost > 0 ? 0.6 : 0) : 0;
       const moodBase = level * (0.28 + m.lanternGlow * 0.8);
       mat.emissiveIntensity = Math.max(0.0, moodBase + boost + flicker);
@@ -292,31 +476,40 @@ export function JapaneseVillage({
 
     lanternHalosRef.current.forEach((obj, i) => {
       if (!obj) return;
-      const isReward = LANTERN_SPOTS[i]?.isReward;
+      const isRewardLit = Boolean(LANTERN_SPOTS[i]?.isReward && rewardFlags[i]);
       const level = isBreakMode ? 1 : m.lanternLevels[i] ?? 0;
-      const effectiveLevel = isReward && lanternsLitByTask ? Math.max(level, 0.9) : level;
+      const effectiveLevel = isRewardLit ? Math.max(level, 0.9) : level;
       const visible = effectiveLevel > 0.015;
       obj.visible = visible;
       if (visible) {
         const s =
-          (isReward && lanternsLitByTask ? 1.48 : 0.65 + effectiveLevel * 0.56) *
+          (isRewardLit ? 1.48 : 0.65 + effectiveLevel * 0.56) *
           (0.95 + Math.sin(t * 2.4 + i) * 0.06);
         obj.scale.setScalar(s);
       }
       const spMat = lanternSpriteMatsRef.current[i];
       if (spMat) {
-        spMat.opacity = effectiveLevel * (isReward && lanternsLitByTask ? 0.92 : 0.72);
+        spMat.opacity = effectiveLevel * (isRewardLit ? 0.92 : 0.72);
       }
       const poolMat = lanternPoolMatsRef.current[i];
       if (poolMat) {
-        poolMat.opacity = effectiveLevel * (isReward && lanternsLitByTask ? 0.62 : 0.4);
+        poolMat.opacity = effectiveLevel * (isRewardLit ? 0.62 : 0.4);
       }
     });
 
     if (wisteriaRef.current) {
-      const bloom = Math.max(0.22, g.treeBloom);
-      wisteriaRef.current.scale.set(1, bloom, 1);
-      wisteriaRef.current.rotation.z = Math.sin(t * 0.9) * 0.025;
+      const bloom = g.treeBloom * pal.wisteriaScale;
+      wisteriaRef.current.visible = bloom > 0.02;
+      if (bloom > 0.02) {
+        const swayScale = reducedMotion ? 0.28 : 1;
+        WISTERIA_CLUSTERS.forEach((c, idx) => {
+          const grp = wisteriaClusterRefs.current[idx];
+          if (!grp) return;
+          grp.scale.set(0.92 + bloom * 0.14, bloom * c.len, 0.92 + bloom * 0.14);
+          grp.rotation.z = Math.sin(t * 0.85 + c.phase) * 0.042 * swayScale;
+          grp.rotation.x = Math.cos(t * 0.68 + c.phase * 1.3) * 0.028 * swayScale;
+        });
+      }
     }
 
     // Soft rising tea-house warmth steam wisps
@@ -415,6 +608,9 @@ export function JapaneseVillage({
                   </mesh>
                   <mesh geometry={geos.pagodaRoof} position={[0, 0.84, 0]} castShadow={castShadow}>
                     <meshStandardMaterial
+                      ref={(el) => {
+                        pagodaRoofMatsRef.current[tier] = el;
+                      }}
                       map={textures.roofTileMap}
                       bumpMap={textures.roofTileBump}
                       bumpScale={0.048}
@@ -449,6 +645,15 @@ export function JapaneseVillage({
         );
         return (
           <group ref={pagodaGroupRef}>
+            {/* Subtle granite hillside plinth skirt seating the GLB pagoda firmly into the right slope */}
+            <mesh
+              position={[PAGODA_ANCHOR.x, pagodaY - 0.14, PAGODA_ANCHOR.z]}
+              rotation={[0, PAGODA_ANCHOR.rotY, 0]}
+              material={sharedVillageMats.foundationStone}
+              receiveShadow={castShadow}
+            >
+              <boxGeometry args={[2.1 * PAGODA_ANCHOR.scale, 0.42, 2.1 * PAGODA_ANCHOR.scale]} />
+            </mesh>
             <ModelErrorBoundary fallback={proceduralPagoda}>
               <Suspense fallback={proceduralPagoda}>
                 <PragodaGLB
@@ -456,6 +661,8 @@ export function JapaneseVillage({
                   rotY={PAGODA_ANCHOR.rotY}
                   scale={PAGODA_ANCHOR.scale}
                   castShadow={castShadow}
+                  season={season}
+                  growthRef={growthRef}
                 />
               </Suspense>
             </ModelErrorBoundary>
@@ -555,21 +762,36 @@ export function JapaneseVillage({
                   <meshStandardMaterial color="#563E2F" roughness={0.86} />
                 </mesh>
               </group>
-              {/* Extended engawa wooden veranda deck & bamboo eave poles for authentic Japanese minka silhouette */}
+              {/* Extended engawa wooden veranda deck with support posts & bamboo eave poles */}
               <mesh position={[0, 0.19, house.d * 0.5 + 0.22]} castShadow={castShadow} receiveShadow={castShadow}>
                 <boxGeometry args={[house.w + 0.12, 0.06, 0.44]} />
                 <meshStandardMaterial map={textures.woodMap} color="#5B4230" roughness={0.86} />
               </mesh>
+              {[-house.w * 0.44, 0, house.w * 0.44].map((sx, si) => (
+                <mesh
+                  key={`es-${si}`}
+                  position={[sx, 0.03, house.d * 0.5 + 0.36]}
+                  material={sharedVillageMats.engawaPost}
+                >
+                  <boxGeometry args={[0.065, 0.34, 0.065]} />
+                </mesh>
+              ))}
               {[-house.w * 0.46, house.w * 0.46].map((ex, ei) => (
                 <mesh key={`ep-${ei}`} position={[ex, 0.62, house.d * 0.5 + 0.36]}>
                   <cylinderGeometry args={[0.036, 0.04, 0.88, 6]} />
                   <meshStandardMaterial color="#6D7A4D" roughness={0.78} />
                 </mesh>
               ))}
-              {/* Subtle bamboo front eave overhang */}
+              {/* Subtle bamboo front eave overhang with fascia trim */}
               <mesh position={[0, house.h * 0.84, house.d * 0.5 + 0.26]} rotation={[0.24, 0, 0]}>
                 <boxGeometry args={[house.w + 0.28, 0.045, 0.56]} />
                 <meshStandardMaterial color="#455058" roughness={0.78} />
+              </mesh>
+              <mesh
+                position={[0, house.h * 0.84 - 0.072, house.d * 0.5 + 0.525]}
+                material={sharedVillageMats.engawaPost}
+              >
+                <boxGeometry args={[house.w + 0.29, 0.036, 0.04]} />
               </mesh>
               {/* Curved flared kawara tiled roof */}
               <mesh
@@ -579,6 +801,9 @@ export function JapaneseVillage({
                 castShadow={castShadow}
               >
                 <meshStandardMaterial
+                  ref={(el) => {
+                    houseRoofMatsRef.current[idx] = el;
+                  }}
                   map={textures.roofTileMap}
                   bumpMap={textures.roofTileBump}
                   bumpScale={0.048}
@@ -637,7 +862,7 @@ export function JapaneseVillage({
         })}
       </group>
 
-      {/* 5. Open-beam Wisteria Trellis Pergola draped with cutout lilac racemes */}
+      {/* 5. Open-beam Wisteria Trellis Pergola draped with tapered lilac racemes */}
       <group
         name="wisteria-pergola"
         position={[WISTERIA_ANCHOR.x, wisteriaY - 0.06, WISTERIA_ANCHOR.z]}
@@ -649,23 +874,42 @@ export function JapaneseVillage({
           [-0.85, 0.45],
           [0.85, 0.45],
         ].map(([px, pz], i) => (
-          <mesh key={i} position={[px, 0.88, pz]} castShadow={castShadow}>
-            <cylinderGeometry args={[0.055, 0.065, 1.82, 7]} />
-            <meshStandardMaterial map={textures.woodMap} color="#7A5A42" roughness={0.86} />
-          </mesh>
+          <group key={i} position={[px, 0, pz]}>
+            {/* Grounded stone post plinth */}
+            <mesh
+              position={[0, 0.06, 0]}
+              material={sharedVillageMats.foundationStone}
+              castShadow={castShadow}
+              receiveShadow={castShadow}
+            >
+              <cylinderGeometry args={[0.095, 0.125, 0.16, 7]} />
+            </mesh>
+            <mesh
+              position={[0, 0.92, 0]}
+              material={sharedVillageMats.pergolaWood}
+              castShadow={castShadow}
+            >
+              <cylinderGeometry args={[0.055, 0.065, 1.74, 7]} />
+            </mesh>
+            {/* Angled corner knee brace joining post to main longitudinal beam */}
+            <mesh
+              position={[px < 0 ? 0.14 : -0.14, 1.62, 0]}
+              rotation={[0, 0, px < 0 ? -0.78 : 0.78]}
+              material={sharedVillageMats.pergolaRafter}
+            >
+              <boxGeometry args={[0.042, 0.34, 0.046]} />
+            </mesh>
+          </group>
         ))}
-        <mesh position={[0, 1.76, -0.45]}>
-          <boxGeometry args={[2.08, 0.08, 0.08]} />
-          <meshStandardMaterial map={textures.woodMap} color="#7E5E46" roughness={0.86} />
+        <mesh position={[0, 1.76, -0.45]} material={sharedVillageMats.pergolaWood}>
+          <boxGeometry args={[2.12, 0.085, 0.085]} />
         </mesh>
-        <mesh position={[0, 1.76, 0.45]}>
-          <boxGeometry args={[2.08, 0.08, 0.08]} />
-          <meshStandardMaterial map={textures.woodMap} color="#7E5E46" roughness={0.86} />
+        <mesh position={[0, 1.76, 0.45]} material={sharedVillageMats.pergolaWood}>
+          <boxGeometry args={[2.12, 0.085, 0.085]} />
         </mesh>
-        {[-0.78, -0.46, -0.15, 0.16, 0.48, 0.78].map((rx) => (
-          <mesh key={`rf-${rx}`} position={[rx, 1.82, 0]}>
-            <boxGeometry args={[0.055, 0.055, 1.16]} />
-            <meshStandardMaterial map={textures.woodMap} color="#8B6A50" roughness={0.86} />
+        {[-0.82, -0.5, -0.18, 0.14, 0.46, 0.78].map((rx) => (
+          <mesh key={`rf-${rx}`} position={[rx, 1.82, 0]} material={sharedVillageMats.pergolaRafter}>
+            <boxGeometry args={[0.055, 0.055, 1.18]} />
           </mesh>
         ))}
         {/* Layered green vine canopy clusters */}
@@ -675,40 +919,32 @@ export function JapaneseVillage({
           [0.62, 1.9, 0.16],
           [-0.18, 1.93, 0.22],
         ].map(([vx, vy, vz], idx) => (
-          <mesh key={`vn-${idx}`} geometry={geos.vineCluster} position={[vx, vy, vz]} rotation={[0, idx * 1.1, 0]}>
-            <meshStandardMaterial
-              map={textures.pineNeedleMap}
-              alphaTest={0.38}
-              color="#CBE2C3"
-              roughness={0.86}
-              side={THREE.DoubleSide}
-            />
-          </mesh>
+          <mesh
+            key={`vn-${idx}`}
+            geometry={geos.vineCluster}
+            material={sharedVillageMats.vineMat}
+            position={[vx, vy, vz]}
+            rotation={[0, idx * 1.1, 0]}
+          />
         ))}
-        {/* Cascading alpha-cutout lilac wisteria blossom racemes */}
-        <group ref={wisteriaRef} position={[0, 1.74, 0]}>
-          {[
-            [-0.74, 0.34, 0.72],
-            [-0.48, -0.16, 0.84],
-            [-0.24, 0.4, 0.78],
-            [-0.04, -0.28, 0.66],
-            [0.18, 0.36, 0.8],
-            [0.38, -0.18, 0.68],
-            [0.58, 0.3, 0.74],
-            [0.74, -0.06, 0.62],
-          ].map(([wx, wz, len], i) => (
-            <group key={`wg-${i}`} position={[wx, -len * 0.48, wz]}>
+        {/* Cascading tapered lilac wisteria blossom racemes anchored at the rafters */}
+        <group ref={wisteriaRef} position={[0, 1.77, 0]}>
+          {WISTERIA_CLUSTERS.map((c, i) => (
+            <group
+              key={`wg-${i}`}
+              ref={(el) => {
+                wisteriaClusterRefs.current[i] = el;
+              }}
+              position={[c.x, 0, c.z]}
+              scale={[1, c.len, 1]}
+            >
               {[0, Math.PI / 2].map((ry) => (
-                <mesh key={ry} rotation={[0, ry + i * 0.3, 0]}>
-                  <planeGeometry args={[0.3, len]} />
-                  <meshStandardMaterial
-                    map={textures.wisteriaSprayMap}
-                    alphaTest={0.34}
-                    color="#FFFFFF"
-                    roughness={0.56}
-                    side={THREE.DoubleSide}
-                  />
-                </mesh>
+                <mesh
+                  key={ry}
+                  geometry={geos.wisteriaRaceme}
+                  material={sharedVillageMats.wisteriaTints[c.tint]}
+                  rotation={[0, ry + i * 0.37, 0]}
+                />
               ))}
             </group>
           ))}
@@ -721,6 +957,7 @@ export function JapaneseVillage({
           <group name="stone-lanterns">
             {LANTERN_SPOTS.map((l, idx) => {
               const ly = groundHeightAt(l.x, l.z);
+              const litByTask = l.isReward && Boolean(rewardFlags[idx]);
               return (
                 <group key={`tl-${idx}`} position={[l.x, ly - 0.04, l.z]} scale={l.scale}>
                   <mesh position={[0, 0.07, 0]} castShadow={castShadow}>
@@ -756,9 +993,9 @@ export function JapaneseVillage({
                   >
                     <sphereGeometry args={[0.32, 10, 8]} />
                     <meshBasicMaterial
-                      color={l.isReward && lanternsLitByTask ? '#FFD466' : glowCol}
+                      color={litByTask ? '#FFD466' : glowCol}
                       transparent
-                      opacity={l.isReward && lanternsLitByTask ? 0.42 : 0.24}
+                      opacity={litByTask ? 0.42 : 0.24}
                       depthWrite={false}
                     />
                   </mesh>
@@ -783,7 +1020,9 @@ export function JapaneseVillage({
                 lanternHalosRef={lanternHalosRef}
                 lanternSpriteMatsRef={lanternSpriteMatsRef}
                 lanternPoolMatsRef={lanternPoolMatsRef}
-                lanternsLitByTask={lanternsLitByTask}
+                step1Done={step1Done}
+                step2Done={step2Done}
+                step3Done={step3Done}
                 glowCol={glowCol}
                 castShadow={castShadow}
               />

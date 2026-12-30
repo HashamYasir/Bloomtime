@@ -181,6 +181,7 @@ test('safeguards block both systems when disabled, idle, paused, break, complete
     baseCtx({ tabHidden: true }),
     baseCtx({ dialogOrInputActive: true }),
     baseCtx({ elapsedMs: 25 * 60_000 - 3_000 }),
+    baseCtx({ controlsHidden: true }),
   ];
 
   for (const ctx of blocked) {
@@ -207,11 +208,23 @@ test('spontaneous message distribution respects 55% general, 30% encouraging, 15
   assert.equal(pickSpontaneousCategory(0.05, () => 0.9), 'general');
 });
 
-test('progress messages match actual session progress and avoid repeating within a session', () => {
+test('progress messages match actual session progress, avoid consecutive repeats on wraparound, and keep calm tone', () => {
   const early = pickReminderMessage('progress', [], () => 0, 0.5);
-  assert.ok(early.includes('Halfway') || early.includes('flowers') || early.includes('come this far'));
+  assert.ok(early.includes('Halfway') || early.includes('garden') || early.includes('slowly'));
 
   const pool = REMINDER_MESSAGES.preview;
-  const used = pool.slice(0, pool.length - 1);
-  assert.equal(pickReminderMessage('preview', used, () => 0, 0.5), pool[pool.length - 1]);
+  const usedAllExceptLast = pool.slice(0, pool.length - 1);
+  assert.equal(pickReminderMessage('preview', usedAllExceptLast, () => 0, 0.5), pool[pool.length - 1]);
+
+  // Exhausted pool wrapping around must never immediately repeat the last message shown
+  const lastShown = pool[0];
+  const wrapped = pickReminderMessage('preview', [...pool.slice(1), lastShown], () => 0, 0.5);
+  assert.notEqual(wrapped, lastShown);
+
+  // Verify calm, non-judgmental copy across every category
+  const allMessages = Object.values(REMINDER_MESSAGES).flat();
+  const forbidden = /\b(bro|aye|sherlock|harassment|mother|terrible excuse|procrastinat|complaint|deadlines?)\b/i;
+  for (const msg of allMessages) {
+    assert.equal(forbidden.test(msg), false, `unexpected harsh tone in reminder: ${msg}`);
+  }
 });

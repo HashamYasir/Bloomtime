@@ -2,13 +2,16 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { QualityTier } from '../utils/detectSoftwareGl';
+import { smootherstep } from '../utils/growthMath';
 import { LIGHTING_CONFIG } from './lightingConfig';
-import { computeBreakMood, computeMood } from './mood';
+import { computeBreakMood, computeSeasonalMood } from './mood';
+import type { GardenSeason } from './seasons';
 
 interface DistantMountainsProps {
   growthRef: React.MutableRefObject<number>;
   quality: QualityTier;
   isBreakMode?: boolean;
+  season?: GardenSeason;
 }
 
 type MountainRangeSpec = (typeof LIGHTING_CONFIG.mountains.ranges)[number];
@@ -124,13 +127,14 @@ function buildMountainRidgeGeometry(spec: MountainRangeSpec, segments: number): 
  * Layered distant Japanese mountain silhouettes (shakkei — borrowed scenery)
  * tuned to the centralized golden-hour palette with sun-azimuth scattering.
  */
-export function DistantMountains({ growthRef, quality, isBreakMode = false }: DistantMountainsProps) {
+export function DistantMountains({
+  growthRef,
+  quality,
+  isBreakMode = false,
+  season = 'spring',
+}: DistantMountainsProps) {
   const matRefs = useRef<(THREE.ShaderMaterial | null)[]>([]);
 
-  const mistM = useMemo(() => new THREE.Color(LIGHTING_CONFIG.fog.colorMorning), []);
-  const mistB = useMemo(() => new THREE.Color(LIGHTING_CONFIG.fog.colorBloom), []);
-  const scatterM = useMemo(() => new THREE.Color(LIGHTING_CONFIG.mountains.sunScatterMorning), []);
-  const scatterB = useMemo(() => new THREE.Color(LIGHTING_CONFIG.mountains.sunScatterBloom), []);
   const tmpMist = useMemo(() => new THREE.Color(), []);
   const tmpScatter = useMemo(() => new THREE.Color(), []);
 
@@ -165,20 +169,28 @@ export function DistantMountains({ growthRef, quality, isBreakMode = false }: Di
     };
   }, [rangeAssets]);
 
-  const lastStateRef = useRef<{ p: number; brk: boolean }>({ p: -1, brk: false });
+  const lastStateRef = useRef<{ p: number; brk: boolean; season: GardenSeason }>({
+    p: -1,
+    brk: false,
+    season: 'spring',
+  });
 
   useFrame(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const p = growthRef.current;
     if (
       lastStateRef.current.brk === isBreakMode &&
+      lastStateRef.current.season === season &&
       Math.abs(lastStateRef.current.p - p) < 0.0005
     ) {
       return;
     }
     lastStateRef.current.p = p;
     lastStateRef.current.brk = isBreakMode;
+    lastStateRef.current.season = season;
 
-    const m = isBreakMode ? computeBreakMood() : computeMood(p);
+    const m = isBreakMode ? computeBreakMood() : computeSeasonalMood(p, season);
+    const toneT = smootherstep(p);
     tmpMist.set(m.fogColor);
     tmpScatter.set(m.mountainScatter);
     for (let i = 0; i < rangeAssets.length; i++) {
@@ -187,9 +199,16 @@ export function DistantMountains({ growthRef, quality, isBreakMode = false }: Di
         ra.uniforms.uBaseColor.value.set('#0E1628').lerp(tmpMist, 0.22);
         ra.uniforms.uRidgeColor.value.set('#16233E').lerp(tmpMist, 0.26);
       } else {
-        ra.uniforms.uBaseColor.value.copy(ra.baseM).lerp(ra.baseB, p).lerp(tmpMist, m.mountainHazeBoost * 0.34);
-        ra.uniforms.uRidgeColor.value.copy(ra.ridgeM).lerp(ra.ridgeB, p).lerp(tmpMist, m.mountainHazeBoost * 0.38);
+        ra.uniforms.uBaseColor.value.copy(ra.baseM).lerp(ra.baseB, toneT).lerp(tmpMist, m.mountainHazeBoost * 0.34);
+        ra.uniforms.uRidgeColor.value.copy(ra.ridgeM).lerp(ra.ridgeB, toneT).lerp(tmpMist, m.mountainHazeBoost * 0.38);
       }
+      ra.uniforms.uSunDir.value
+        .set(
+          isBreakMode ? -0.14 : LIGHTING_CONFIG.sunDirection.x,
+          m.sunElevation,
+          LIGHTING_CONFIG.sunDirection.z,
+        )
+        .normalize();
       ra.uniforms.uMistColor.value.copy(tmpMist);
       ra.uniforms.uSunScatterColor.value.copy(tmpScatter);
       ra.uniforms.uHazeStrength.value = Math.min(0.84, ra.spec.hazeStrength + m.mountainHazeBoost * 0.82);

@@ -1,9 +1,9 @@
-import { Suspense, useEffect, useMemo, useRef } from 'react';
+import { Suspense, memo, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { QualityTier } from '../utils/detectSoftwareGl';
 import { JAPANESE_THEME } from '../utils/japaneseTheme';
-import { computeGardenGrowth, computePlantProgress, spatialGrowth, staggeredGrowth } from '../utils/growthMath';
+import { computeGardenGrowth, computePlantProgress, computeRainPresence, spatialGrowth, staggeredGrowth } from '../utils/growthMath';
 import {
   createFernFrondGeometry,
   createFoliageCardClusterGeometry,
@@ -29,7 +29,8 @@ import {
   ModelErrorBoundary,
 } from './ModelRegistry';
 import { HandcraftedTree } from './HandcraftedTrees';
-import { computeMood } from './mood';
+import { computeSeasonalMood } from './mood';
+import { type GardenSeason, getSeasonPalette } from './seasons';
 
 interface GardenFloraProps {
   layout: GardenLayoutV2;
@@ -37,6 +38,7 @@ interface GardenFloraProps {
   growthRef: React.MutableRefObject<number>;
   pollinationPulsesRef: React.MutableRefObject<Map<number, number>>;
   quality: QualityTier;
+  season?: GardenSeason;
 }
 
 const _dummy = new THREE.Object3D();
@@ -288,11 +290,57 @@ function JapaneseTree({
     };
   }, [branchGeos]);
 
+  const barkMap = data.species === 'pine' ? textures.barkPineMap : textures.barkSakuraMap;
+  const leafMap =
+    data.species === 'pine'
+      ? textures.pineNeedleMap
+      : data.species === 'maple'
+        ? textures.mapleClusterMap
+        : textures.sakuraClusterMap;
+  const barkTint = data.species === 'maple' ? '#8A7B74' : '#FFFFFF';
+  const clustersToShow =
+    quality === 'low' ? blueprint.clusters.slice(0, Math.max(6, blueprint.clusters.length - 1)) : blueprint.clusters;
+
+  const treeMats = useMemo(() => {
+    const bark = new THREE.MeshStandardMaterial({
+      map: barkMap,
+      bumpMap: textures.barkBump,
+      bumpScale: 0.04,
+      color: barkTint,
+      roughness: 0.92,
+    });
+    const byTint = new Map<string, THREE.MeshStandardMaterial>();
+    for (const cl of blueprint.clusters) {
+      if (!byTint.has(cl.tint)) {
+        byTint.set(
+          cl.tint,
+          new THREE.MeshStandardMaterial({
+            map: leafMap,
+            alphaTest: 0.38,
+            color: cl.tint,
+            roughness: data.species === 'pine' ? 0.86 : 0.78,
+            side: THREE.DoubleSide,
+          }),
+        );
+      }
+    }
+    return { bark, byTint };
+  }, [barkMap, textures.barkBump, barkTint, blueprint.clusters, leafMap, data.species]);
+
+  useEffect(() => {
+    return () => {
+      treeMats.bark.dispose();
+      treeMats.byTint.forEach((m) => m.dispose());
+    };
+  }, [treeMats]);
+
   useFrame(({ clock }) => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const p = growthRef.current;
     const t = clock.getElapsedTime();
     if (canopyRef.current) {
-      canopyRef.current.rotation.z = Math.sin(t * 0.6 + data.x * 0.7) * 0.018;
+      const windCalm = 0.62 + 0.38 * computeRainPresence(p);
+      canopyRef.current.rotation.z = Math.sin(t * 0.6 + data.x * 0.7) * 0.018 * windCalm;
     }
     const startW = data.species === 'pine' ? 0.22 : 0.30;
     const endW = data.species === 'pine' ? 0.65 : 0.78;
@@ -307,17 +355,6 @@ function JapaneseTree({
     });
   });
 
-  const barkMap = data.species === 'pine' ? textures.barkPineMap : textures.barkSakuraMap;
-  const leafMap =
-    data.species === 'pine'
-      ? textures.pineNeedleMap
-      : data.species === 'maple'
-        ? textures.mapleClusterMap
-        : textures.sakuraClusterMap;
-  const barkTint = data.species === 'maple' ? '#8A7B74' : '#FFFFFF';
-  const clustersToShow =
-    quality === 'low' ? blueprint.clusters.slice(0, Math.max(6, blueprint.clusters.length - 1)) : blueprint.clusters;
-
   return (
     <group
       position={[data.x, data.y - 0.06, data.z]}
@@ -326,15 +363,13 @@ function JapaneseTree({
     >
       {/* Flared roots, tapered gnarled trunk, primary limbs & secondary branches */}
       {branchGeos.map((geo, idx) => (
-        <mesh key={idx} geometry={geo} castShadow={castShadow} receiveShadow={castShadow}>
-          <meshStandardMaterial
-            map={barkMap}
-            bumpMap={textures.barkBump}
-            bumpScale={0.04}
-            color={barkTint}
-            roughness={0.92}
-          />
-        </mesh>
+        <mesh
+          key={idx}
+          geometry={geo}
+          material={treeMats.bark}
+          castShadow={castShadow}
+          receiveShadow={castShadow}
+        />
       ))}
 
       {/* Volumetric crossed alpha-cutout blossom / maple leaf / pine needle canopy */}
@@ -346,19 +381,12 @@ function JapaneseTree({
               clusterRefs.current[idx] = el;
             }}
             geometry={clusterGeo}
+            material={treeMats.byTint.get(cl.tint)}
             position={cl.pos}
             rotation={cl.rot}
             scale={cl.scale}
             castShadow={castShadow}
-          >
-            <meshStandardMaterial
-              map={leafMap}
-              alphaTest={0.38}
-              color={cl.tint}
-              roughness={data.species === 'pine' ? 0.86 : 0.78}
-              side={THREE.DoubleSide}
-            />
-          </mesh>
+          />
         ))}
       </group>
     </group>
@@ -402,6 +430,7 @@ function BambooGrove({
   }, [culms, leafCount]);
 
   useFrame(({ clock }) => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const t = clock.getElapsedTime();
     const g = computeGardenGrowth(growthRef.current);
 
@@ -486,17 +515,20 @@ function BambooGrove({
 /** Graceful arching woodland fern rosettes framing rocks, pond & bamboo */
 function FernCluster({
   data,
-  textures,
   frondGeo,
+  frondMatEven,
+  frondMatOdd,
   growthRef,
 }: {
   data: FernPlacement;
-  textures: GardenTextureSet;
   frondGeo: THREE.BufferGeometry;
+  frondMatEven: THREE.Material;
+  frondMatOdd: THREE.Material;
   growthRef: React.MutableRefObject<number>;
 }) {
   const ref = useRef<THREE.Group>(null);
   useFrame(({ clock }) => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     if (!ref.current) return;
     const g = computeGardenGrowth(growthRef.current);
     const local = THREE.MathUtils.clamp((g.shrubGrowth - data.delay * 0.45) / (1 - data.delay * 0.45), 0.25, 1);
@@ -511,43 +543,43 @@ function FernCluster({
         <group key={i} rotation={[0, (i / 6) * Math.PI * 2 + (i % 2) * 0.14, 0]}>
           <mesh
             geometry={frondGeo}
+            material={i % 2 === 0 ? frondMatEven : frondMatOdd}
             rotation={[i % 2 === 0 ? -0.35 : -0.58, 0, 0]}
             scale={[1, i % 2 === 0 ? 1 : 0.85, i % 2 === 0 ? 1 : 0.88]}
-          >
-            <meshStandardMaterial
-              map={textures.fernFrondMap}
-              alphaTest={0.38}
-              color={i % 2 === 0 ? '#FFFFFF' : '#DDEBD5'}
-              roughness={0.78}
-              side={THREE.DoubleSide}
-            />
-          </mesh>
+          />
         </group>
       ))}
     </group>
   );
 }
 
+interface ShrubSharedAssets {
+  blossomGeo: THREE.BufferGeometry;
+  leafMats: THREE.Material[];
+  getBlossomMat: (hex: string) => THREE.Material;
+}
+
 function ShrubCluster({
   data,
-  textures,
+  shared,
   clusterGeo,
   growthRef,
   castShadow,
 }: {
   data: ShrubPlacement;
-  textures: GardenTextureSet;
+  shared: ShrubSharedAssets;
   clusterGeo: THREE.BufferGeometry;
   growthRef: React.MutableRefObject<number>;
   castShadow: boolean;
 }) {
   const grpRef = useRef<THREE.Group>(null);
   const blossomRef = useRef<THREE.Group>(null);
-  const SHRUB_TINTS = ['#CFE4C6', '#E2F0DA', '#B8D6B0', '#D9ECD1'];
-  const baseCol = SHRUB_TINTS[data.colorIndex % SHRUB_TINTS.length];
-  const hiCol = SHRUB_TINTS[(data.colorIndex + 1) % SHRUB_TINTS.length];
+  const baseMat = shared.leafMats[data.colorIndex % shared.leafMats.length];
+  const hiMat = shared.leafMats[(data.colorIndex + 1) % shared.leafMats.length];
+  const blossomMat = data.hasBlossoms ? shared.getBlossomMat(data.blossomColor) : undefined;
 
   useFrame(({ clock }) => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const p = growthRef.current;
     const raw = THREE.MathUtils.clamp(
       (p - data.emergeStart) / (data.emergeEnd - data.emergeStart),
@@ -573,34 +605,10 @@ function ShrubCluster({
   return (
     <group ref={grpRef} position={[data.x, data.y - 0.03, data.z]} rotation={[0, data.rotY, 0]}>
       {/* Organic layered foliage shrub built from crossed botanical clusters */}
-      <mesh geometry={clusterGeo} position={[0, 0.22, 0]} scale={[0.92, 0.62, 0.86]} castShadow={castShadow}>
-        <meshStandardMaterial
-          map={textures.pineNeedleMap}
-          alphaTest={0.38}
-          color={baseCol}
-          roughness={0.88}
-          side={THREE.DoubleSide}
-        />
-      </mesh>
-      <mesh geometry={clusterGeo} position={[0.24, 0.18, 0.1]} rotation={[0, 1.2, 0]} scale={[0.7, 0.5, 0.68]}>
-        <meshStandardMaterial
-          map={textures.pineNeedleMap}
-          alphaTest={0.38}
-          color={hiCol}
-          roughness={0.88}
-          side={THREE.DoubleSide}
-        />
-      </mesh>
-      <mesh geometry={clusterGeo} position={[-0.22, 0.18, -0.08]} rotation={[0, 2.3, 0]} scale={[0.72, 0.52, 0.68]}>
-        <meshStandardMaterial
-          map={textures.pineNeedleMap}
-          alphaTest={0.38}
-          color={baseCol}
-          roughness={0.88}
-          side={THREE.DoubleSide}
-        />
-      </mesh>
-      {data.hasBlossoms && (
+      <mesh geometry={clusterGeo} material={baseMat} position={[0, 0.22, 0]} scale={[0.92, 0.62, 0.86]} castShadow={castShadow} />
+      <mesh geometry={clusterGeo} material={hiMat} position={[0.24, 0.18, 0.1]} rotation={[0, 1.2, 0]} scale={[0.7, 0.5, 0.68]} />
+      <mesh geometry={clusterGeo} material={baseMat} position={[-0.22, 0.18, -0.08]} rotation={[0, 2.3, 0]} scale={[0.72, 0.52, 0.68]} />
+      {data.hasBlossoms && blossomMat && (
         <group ref={blossomRef}>
           {[
             [0.14, 0.38, 0.16],
@@ -610,10 +618,13 @@ function ShrubCluster({
             [0.24, 0.28, -0.1],
             [-0.26, 0.26, 0.02],
           ].map(([bx, by, bz], i) => (
-            <mesh key={i} position={[bx, by, bz]} rotation={[0.2, i * 1.1, 0]}>
-              <dodecahedronGeometry args={[0.066, 0]} />
-              <meshStandardMaterial color={data.blossomColor} roughness={0.44} />
-            </mesh>
+            <mesh
+              key={i}
+              geometry={shared.blossomGeo}
+              material={blossomMat}
+              position={[bx, by, bz]}
+              rotation={[0.2, i * 1.1, 0]}
+            />
           ))}
         </group>
       )}
@@ -621,9 +632,23 @@ function ShrubCluster({
   );
 }
 
+interface PlantSharedAssets {
+  stemGeo: THREE.BufferGeometry;
+  sphereGeo: THREE.BufferGeometry;
+  wisteriaGeo: THREE.BufferGeometry;
+  irisStemMat: THREE.Material;
+  defaultStemMat: THREE.Material;
+  irisLeafMats: THREE.Material[];
+  defaultLeafMats: THREE.Material[];
+  wisteriaMat: THREE.Material;
+  peonyInnerMat: THREE.Material;
+  getPetalMat: (hex: string, roughness: number) => THREE.Material;
+  getCenterMat: (hex: string, roughness: number) => THREE.Material;
+}
+
 function GardenPlant({
   data,
-  textures,
+  shared,
   growthRef,
   pollinationPulsesRef,
   petalGeo,
@@ -631,7 +656,7 @@ function GardenPlant({
   castShadow,
 }: {
   data: PlantPlacement;
-  textures: GardenTextureSet;
+  shared: PlantSharedAssets;
   growthRef: React.MutableRefObject<number>;
   pollinationPulsesRef: React.MutableRefObject<Map<number, number>>;
   petalGeo: THREE.BufferGeometry;
@@ -644,6 +669,7 @@ function GardenPlant({
   const headRef = useRef<THREE.Group>(null);
 
   useFrame(({ clock }) => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const t = clock.getElapsedTime();
     const pg = computePlantProgress(growthRef.current, data.emergeStart, data.emergeEnd);
 
@@ -697,35 +723,26 @@ function GardenPlant({
   return (
     <group ref={rootRef} position={[data.x, data.y - 0.02, data.z]}>
       <group ref={stemRef}>
-        <mesh position={[0, data.height * 0.5, 0]} castShadow={castShadow}>
-          <cylinderGeometry args={[0.012, 0.019, data.height, 6]} />
-          <meshStandardMaterial color={isIris ? '#4B7850' : '#567D52'} roughness={0.72} />
-        </mesh>
+        <mesh
+          geometry={shared.stemGeo}
+          material={isIris ? shared.irisStemMat : shared.defaultStemMat}
+          position={[0, data.height * 0.5, 0]}
+          scale={[1, data.height, 1]}
+          castShadow={castShadow}
+        />
 
         <group ref={leavesRef} position={[0, isIris ? 0.08 : data.height * 0.22, 0]}>
           {isIris ? (
             <>
-              <mesh geometry={leafGeo} rotation={[-0.18, 0.2, 0]} scale={[0.28, 0.92, 0.36]}>
-                <meshStandardMaterial color="#588459" roughness={0.62} side={THREE.DoubleSide} />
-              </mesh>
-              <mesh geometry={leafGeo} rotation={[-0.22, Math.PI * 0.72, 0]} scale={[0.26, 0.85, 0.34]}>
-                <meshStandardMaterial color="#689566" roughness={0.62} side={THREE.DoubleSide} />
-              </mesh>
-              <mesh geometry={leafGeo} rotation={[-0.16, Math.PI * 1.38, 0]} scale={[0.24, 0.78, 0.32]}>
-                <meshStandardMaterial color="#4D784F" roughness={0.62} side={THREE.DoubleSide} />
-              </mesh>
+              <mesh geometry={leafGeo} material={shared.irisLeafMats[0]} rotation={[-0.18, 0.2, 0]} scale={[0.28, 0.92, 0.36]} />
+              <mesh geometry={leafGeo} material={shared.irisLeafMats[1]} rotation={[-0.22, Math.PI * 0.72, 0]} scale={[0.26, 0.85, 0.34]} />
+              <mesh geometry={leafGeo} material={shared.irisLeafMats[2]} rotation={[-0.16, Math.PI * 1.38, 0]} scale={[0.24, 0.78, 0.32]} />
             </>
           ) : (
             <>
-              <mesh geometry={leafGeo} rotation={[-0.45, 0.35, 0]} scale={[0.56, 0.54, 0.56]}>
-                <meshStandardMaterial color="#6D9668" roughness={0.62} side={THREE.DoubleSide} />
-              </mesh>
-              <mesh geometry={leafGeo} rotation={[-0.48, Math.PI + 0.3, 0]} scale={[0.52, 0.5, 0.52]}>
-                <meshStandardMaterial color="#7FA876" roughness={0.62} side={THREE.DoubleSide} />
-              </mesh>
-              <mesh geometry={leafGeo} position={[0, 0.14, 0]} rotation={[-0.58, 1.8, 0]} scale={[0.42, 0.4, 0.42]}>
-                <meshStandardMaterial color="#628A5D" roughness={0.62} side={THREE.DoubleSide} />
-              </mesh>
+              <mesh geometry={leafGeo} material={shared.defaultLeafMats[0]} rotation={[-0.45, 0.35, 0]} scale={[0.56, 0.54, 0.56]} />
+              <mesh geometry={leafGeo} material={shared.defaultLeafMats[1]} rotation={[-0.48, Math.PI + 0.3, 0]} scale={[0.52, 0.5, 0.52]} />
+              <mesh geometry={leafGeo} material={shared.defaultLeafMats[2]} position={[0, 0.14, 0]} rotation={[-0.58, 1.8, 0]} scale={[0.42, 0.4, 0.42]} />
             </>
           )}
         </group>
@@ -747,13 +764,13 @@ function GardenPlant({
               ].map(([hx, hy, hz, ry], idx) => (
                 <group key={idx} position={[hx, hy, hz]} rotation={[0.3 * (idx % 2 === 0 ? 1 : -1), ry, 0]}>
                   {[0, 1, 2, 3].map((p) => (
-                    <mesh key={p} geometry={petalGeo} rotation={[1.25, (p / 4) * Math.PI * 2, 0]} scale={[0.36, 0.32, 0.32]}>
-                      <meshStandardMaterial
-                        color={idx % 3 === 0 ? data.centerColor : data.petalColor}
-                        roughness={0.5}
-                        side={THREE.DoubleSide}
-                      />
-                    </mesh>
+                    <mesh
+                      key={p}
+                      geometry={petalGeo}
+                      material={shared.getPetalMat(idx % 3 === 0 ? data.centerColor : data.petalColor, 0.5)}
+                      rotation={[1.25, (p / 4) * Math.PI * 2, 0]}
+                      scale={[0.36, 0.32, 0.32]}
+                    />
                   ))}
                 </group>
               ))}
@@ -761,101 +778,64 @@ function GardenPlant({
           ) : data.kind === 'wisteria' ? (
             <group position={[0.02, -0.14, 0]}>
               {[0, Math.PI / 2].map((ry) => (
-                <mesh key={ry} rotation={[0.14, ry, 0]}>
-                  <planeGeometry args={[0.24, 0.44]} />
-                  <meshStandardMaterial
-                    map={textures.wisteriaSprayMap}
-                    alphaTest={0.35}
-                    color="#FFFFFF"
-                    roughness={0.58}
-                    side={THREE.DoubleSide}
-                  />
-                </mesh>
+                <mesh key={ry} geometry={shared.wisteriaGeo} material={shared.wisteriaMat} rotation={[0.14, ry, 0]} />
               ))}
             </group>
           ) : data.kind === 'iris' ? (
             <group>
               {[0, 1, 2].map((i) => (
                 <group key={`f-${i}`} rotation={[0, (i / 3) * Math.PI * 2, 0]}>
-                  <mesh geometry={petalGeo} rotation={[1.82, 0, 0]} scale={[0.58, 0.86, 0.56]}>
-                    <meshStandardMaterial color={data.petalColor} roughness={0.46} side={THREE.DoubleSide} />
-                  </mesh>
+                  <mesh geometry={petalGeo} material={shared.getPetalMat(data.petalColor, 0.46)} rotation={[1.82, 0, 0]} scale={[0.58, 0.86, 0.56]} />
                 </group>
               ))}
               {[0, 1, 2].map((i) => (
                 <group key={`s-${i}`} rotation={[0, (i / 3) * Math.PI * 2 + Math.PI / 3, 0]}>
-                  <mesh geometry={petalGeo} rotation={[0.45, 0, 0]} scale={[0.48, 0.72, 0.48]}>
-                    <meshStandardMaterial color={data.petalColor} roughness={0.42} side={THREE.DoubleSide} />
-                  </mesh>
+                  <mesh geometry={petalGeo} material={shared.getPetalMat(data.petalColor, 0.42)} rotation={[0.45, 0, 0]} scale={[0.48, 0.72, 0.48]} />
                 </group>
               ))}
-              <mesh position={[0, 0.035, 0]}>
-                <sphereGeometry args={[0.048, 8, 6]} />
-                <meshStandardMaterial color={data.centerColor} roughness={0.55} />
-              </mesh>
+              <mesh geometry={shared.sphereGeo} material={shared.getCenterMat(data.centerColor, 0.55)} position={[0, 0.035, 0]} scale={0.048} />
             </group>
           ) : data.kind === 'peony' ? (
             <group>
               {Array.from({ length: 7 }, (_, i) => (
                 <group key={i} rotation={[0, (i / 7) * Math.PI * 2, 0]}>
-                  <mesh geometry={petalGeo} rotation={[1.08, 0, 0]} scale={[0.78, 0.74, 0.7]}>
-                    <meshStandardMaterial color={data.petalColor} roughness={0.44} side={THREE.DoubleSide} />
-                  </mesh>
+                  <mesh geometry={petalGeo} material={shared.getPetalMat(data.petalColor, 0.44)} rotation={[1.08, 0, 0]} scale={[0.78, 0.74, 0.7]} />
                 </group>
               ))}
               {Array.from({ length: 5 }, (_, i) => (
                 <group key={`in-${i}`} rotation={[0, (i / 5) * Math.PI * 2 + 0.3, 0]}>
-                  <mesh geometry={petalGeo} rotation={[0.62, 0, 0]} scale={[0.58, 0.56, 0.54]}>
-                    <meshStandardMaterial color="#FAF0E3" roughness={0.4} side={THREE.DoubleSide} />
-                  </mesh>
+                  <mesh geometry={petalGeo} material={shared.peonyInnerMat} rotation={[0.62, 0, 0]} scale={[0.58, 0.56, 0.54]} />
                 </group>
               ))}
-              <mesh position={[0, 0.045, 0]}>
-                <sphereGeometry args={[0.072, 10, 8]} />
-                <meshStandardMaterial color={data.centerColor} roughness={0.54} />
-              </mesh>
+              <mesh geometry={shared.sphereGeo} material={shared.getCenterMat(data.centerColor, 0.54)} position={[0, 0.045, 0]} scale={0.072} />
             </group>
           ) : data.kind === 'chrysanthemum' ? (
             <group>
               {Array.from({ length: 9 }, (_, i) => (
                 <group key={i} rotation={[0, (i / 9) * Math.PI * 2, 0]}>
-                  <mesh geometry={petalGeo} rotation={[1.45, 0, 0]} scale={[0.42, 0.82, 0.42]}>
-                    <meshStandardMaterial color={data.petalColor} roughness={0.46} side={THREE.DoubleSide} />
-                  </mesh>
+                  <mesh geometry={petalGeo} material={shared.getPetalMat(data.petalColor, 0.46)} rotation={[1.45, 0, 0]} scale={[0.42, 0.82, 0.42]} />
                 </group>
               ))}
               {Array.from({ length: 6 }, (_, i) => (
                 <group key={`c-${i}`} rotation={[0, (i / 6) * Math.PI * 2 + 0.25, 0]}>
-                  <mesh geometry={petalGeo} rotation={[0.92, 0, 0]} scale={[0.38, 0.62, 0.38]}>
-                    <meshStandardMaterial color={data.petalColor} roughness={0.44} side={THREE.DoubleSide} />
-                  </mesh>
+                  <mesh geometry={petalGeo} material={shared.getPetalMat(data.petalColor, 0.44)} rotation={[0.92, 0, 0]} scale={[0.38, 0.62, 0.38]} />
                 </group>
               ))}
-              <mesh position={[0, 0.036, 0]}>
-                <sphereGeometry args={[0.068, 10, 8]} />
-                <meshStandardMaterial color={data.centerColor} roughness={0.58} />
-              </mesh>
+              <mesh geometry={shared.sphereGeo} material={shared.getCenterMat(data.centerColor, 0.58)} position={[0, 0.036, 0]} scale={0.068} />
             </group>
           ) : (
             <group>
               {Array.from({ length: 5 }, (_, i) => (
                 <group key={i} rotation={[0, (i / 5) * Math.PI * 2, 0]}>
-                  <mesh geometry={petalGeo} rotation={[1.18, 0, 0]} scale={[0.76, 0.68, 0.7]}>
-                    <meshStandardMaterial color={data.petalColor} roughness={0.4} side={THREE.DoubleSide} />
-                  </mesh>
+                  <mesh geometry={petalGeo} material={shared.getPetalMat(data.petalColor, 0.4)} rotation={[1.18, 0, 0]} scale={[0.76, 0.68, 0.7]} />
                 </group>
               ))}
               {Array.from({ length: 5 }, (_, i) => (
                 <group key={`ci-${i}`} rotation={[0, (i / 5) * Math.PI * 2 + 0.32, 0]}>
-                  <mesh geometry={petalGeo} rotation={[0.74, 0, 0]} scale={[0.56, 0.52, 0.54]}>
-                    <meshStandardMaterial color={data.petalColor} roughness={0.38} side={THREE.DoubleSide} />
-                  </mesh>
+                  <mesh geometry={petalGeo} material={shared.getPetalMat(data.petalColor, 0.38)} rotation={[0.74, 0, 0]} scale={[0.56, 0.52, 0.54]} />
                 </group>
               ))}
-              <mesh position={[0, 0.045, 0]}>
-                <sphereGeometry args={[0.074, 10, 8]} />
-                <meshStandardMaterial color={data.centerColor} roughness={0.5} />
-              </mesh>
+              <mesh geometry={shared.sphereGeo} material={shared.getCenterMat(data.centerColor, 0.5)} position={[0, 0.045, 0]} scale={0.074} />
             </group>
           )}
         </group>
@@ -870,12 +850,13 @@ function GardenPlant({
  * flanking bamboo groves with cutout sprays, woodland ferns, layered shrubs,
  * camellia/iris/peony/chrysanthemum/hydrangea/wisteria flowers, grass & florets.
  */
-export function GardenFlora({
+export const GardenFlora = memo(function GardenFlora({
   layout,
   textures,
   growthRef,
   pollinationPulsesRef,
   quality,
+  season = 'spring',
 }: GardenFloraProps) {
   const grassRef = useRef<THREE.InstancedMesh>(null);
   const grassMatRef = useRef<THREE.MeshStandardMaterial>(null);
@@ -893,6 +874,133 @@ export function GardenFlora({
     };
   }, []);
 
+  const fernMats = useMemo(
+    () => ({
+      even: new THREE.MeshStandardMaterial({
+        map: textures.fernFrondMap,
+        alphaTest: 0.38,
+        color: '#FFFFFF',
+        roughness: 0.78,
+        side: THREE.DoubleSide,
+      }),
+      odd: new THREE.MeshStandardMaterial({
+        map: textures.fernFrondMap,
+        alphaTest: 0.38,
+        color: '#DDEBD5',
+        roughness: 0.78,
+        side: THREE.DoubleSide,
+      }),
+    }),
+    [textures.fernFrondMap],
+  );
+
+  const shrubShared = useMemo<ShrubSharedAssets & { dispose: () => void }>(() => {
+    const blossomGeo = new THREE.DodecahedronGeometry(0.066, 0);
+    const tints = ['#CFE4C6', '#E2F0DA', '#B8D6B0', '#D9ECD1'];
+    const leafMats = tints.map(
+      (color) =>
+        new THREE.MeshStandardMaterial({
+          map: textures.pineNeedleMap,
+          alphaTest: 0.38,
+          color,
+          roughness: 0.88,
+          side: THREE.DoubleSide,
+        }),
+    );
+    const blossomMap = new Map<string, THREE.MeshStandardMaterial>();
+    return {
+      blossomGeo,
+      leafMats,
+      getBlossomMat: (hex: string) => {
+        let mat = blossomMap.get(hex);
+        if (!mat) {
+          mat = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.44 });
+          blossomMap.set(hex, mat);
+        }
+        return mat;
+      },
+      dispose: () => {
+        blossomGeo.dispose();
+        leafMats.forEach((m) => m.dispose());
+        blossomMap.forEach((m) => m.dispose());
+        blossomMap.clear();
+      },
+    };
+  }, [textures.pineNeedleMap]);
+
+  const plantShared = useMemo<PlantSharedAssets & { dispose: () => void }>(() => {
+    const stemGeo = new THREE.CylinderGeometry(0.012, 0.019, 1, 6);
+    const sphereGeo = new THREE.SphereGeometry(1, 8, 6);
+    const wisteriaGeo = new THREE.PlaneGeometry(0.24, 0.44);
+    const irisStemMat = new THREE.MeshStandardMaterial({ color: '#4B7850', roughness: 0.72 });
+    const defaultStemMat = new THREE.MeshStandardMaterial({ color: '#567D52', roughness: 0.72 });
+    const irisLeafMats = ['#588459', '#689566', '#4D784F'].map(
+      (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.62, side: THREE.DoubleSide }),
+    );
+    const defaultLeafMats = ['#6D9668', '#7FA876', '#628A5D'].map(
+      (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.62, side: THREE.DoubleSide }),
+    );
+    const wisteriaMat = new THREE.MeshStandardMaterial({
+      map: textures.wisteriaSprayMap,
+      alphaTest: 0.35,
+      color: '#FFFFFF',
+      roughness: 0.58,
+      side: THREE.DoubleSide,
+    });
+    const peonyInnerMat = new THREE.MeshStandardMaterial({
+      color: '#FAF0E3',
+      roughness: 0.4,
+      side: THREE.DoubleSide,
+    });
+    const petalMap = new Map<string, THREE.MeshStandardMaterial>();
+    const centerMap = new Map<string, THREE.MeshStandardMaterial>();
+
+    return {
+      stemGeo,
+      sphereGeo,
+      wisteriaGeo,
+      irisStemMat,
+      defaultStemMat,
+      irisLeafMats,
+      defaultLeafMats,
+      wisteriaMat,
+      peonyInnerMat,
+      getPetalMat: (hex: string, roughness: number) => {
+        const key = `${hex}-${roughness}`;
+        let mat = petalMap.get(key);
+        if (!mat) {
+          mat = new THREE.MeshStandardMaterial({ color: hex, roughness, side: THREE.DoubleSide });
+          petalMap.set(key, mat);
+        }
+        return mat;
+      },
+      getCenterMat: (hex: string, roughness: number) => {
+        const key = `${hex}-${roughness}`;
+        let mat = centerMap.get(key);
+        if (!mat) {
+          mat = new THREE.MeshStandardMaterial({ color: hex, roughness });
+          centerMap.set(key, mat);
+        }
+        return mat;
+      },
+      dispose: () => {
+        stemGeo.dispose();
+        sphereGeo.dispose();
+        wisteriaGeo.dispose();
+        irisStemMat.dispose();
+        defaultStemMat.dispose();
+        irisLeafMats.forEach((m) => m.dispose());
+        defaultLeafMats.forEach((m) => m.dispose());
+        wisteriaMat.dispose();
+        peonyInnerMat.dispose();
+        petalMap.forEach((m) => m.dispose());
+        centerMap.forEach((m) => m.dispose());
+        petalMap.clear();
+        centerMap.clear();
+      },
+    };
+  }, [textures.wisteriaSprayMap]);
+
   useEffect(() => {
     return () => {
       Object.values(geos).forEach((g) => g.dispose());
@@ -900,27 +1008,68 @@ export function GardenFlora({
   }, [geos]);
 
   useEffect(() => {
+    return () => {
+      fernMats.even.dispose();
+      fernMats.odd.dispose();
+      shrubShared.dispose();
+      plantShared.dispose();
+    };
+  }, [fernMats, shrubShared, plantShared]);
+
+  useEffect(() => {
+    const pal = getSeasonPalette(season);
     if (grassRef.current) {
       layout.grass.forEach((g, idx) => {
-        _color.set(g.colorHex);
+        const hex = season === 'spring' ? g.colorHex : pal.grassColors[idx % pal.grassColors.length];
+        _color.set(hex);
         grassRef.current!.setColorAt(idx, _color);
       });
       if (grassRef.current.instanceColor) grassRef.current.instanceColor.needsUpdate = true;
     }
     if (floretsRef.current) {
       layout.florets.forEach((f, idx) => {
-        _color.set(f.colorHex);
+        const hex = season === 'spring' ? f.colorHex : pal.flowerTint;
+        _color.set(hex);
         floretsRef.current!.setColorAt(idx, _color);
       });
       if (floretsRef.current.instanceColor) floretsRef.current.instanceColor.needsUpdate = true;
+      floretsRef.current.visible = pal.flowerScale > 0.05;
     }
-  }, [layout]);
+    // Re-tint woodland ferns & shrub foliage for seasonal cohesion
+    const fernTints = season === 'spring'
+      ? ['#FFFFFF', '#DDEBD5']
+      : season === 'summer'
+        ? ['#DCEFD4', '#C4E2BC']
+        : season === 'autumn'
+          ? ['#CFC094', '#BA9E72']
+          : ['#DCE3E8', '#C6D2DC'];
+    fernMats.even.color.set(fernTints[0]);
+    fernMats.odd.color.set(fernTints[1]);
+    const shrubBase = season === 'spring'
+      ? ['#CFE4C6', '#E2F0DA', '#B8D6B0', '#D9ECD1']
+      : season === 'summer'
+        ? ['#A7CFA2', '#BEE0B8', '#8EB88C', '#B2D6AC']
+        : season === 'autumn'
+          ? ['#C8A06C', '#B87A52', '#A89464', '#CEB176']
+          : ['#C9D4DE', '#D8E2EA', '#B4C1CD', '#CFD9E2'];
+    shrubShared.leafMats.forEach((mat, i) => {
+      if (mat instanceof THREE.MeshStandardMaterial) {
+        mat.color.set(shrubBase[i % shrubBase.length]);
+      }
+    });
+    if (plantShared.wisteriaMat instanceof THREE.MeshStandardMaterial) {
+      plantShared.wisteriaMat.color.set(pal.wisteriaTint);
+    }
+    lastFloraTintRef.current = '';
+    lastFloraPRef.current = -1;
+  }, [layout, season, fernMats, shrubShared, plantShared]);
 
   const lastFloraTintRef = useRef('');
   const lastFloraUpdateRef = useRef(-1);
   const lastFloraPRef = useRef(-1);
 
   useFrame(({ clock }) => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const t = clock.getElapsedTime();
     const p = growthRef.current;
     const minInterval = quality === 'low' ? 0.06 : 0.033;
@@ -930,7 +1079,8 @@ export function GardenFlora({
     lastFloraUpdateRef.current = t;
     lastFloraPRef.current = p;
 
-    const m = computeMood(p);
+    const m = computeSeasonalMood(p, season);
+    const windCalm = 0.62 + 0.38 * computeRainPresence(p);
     if (grassMatRef.current && lastFloraTintRef.current !== m.grassTint) {
       lastFloraTintRef.current = m.grassTint;
       grassMatRef.current.color.set(m.grassTint);
@@ -953,7 +1103,7 @@ export function GardenFlora({
           i + 1,
         );
         const local = 0.08 + wave * 0.98;
-        const sway = Math.sin(t * 1.4 + b.phase + b.x * 0.55) * (0.03 + local * 0.055);
+        const sway = Math.sin(t * 1.4 + b.phase + b.x * 0.55) * (0.03 + local * 0.055) * windCalm;
         _dummy.position.set(b.x, b.y - 0.02, b.z);
         _dummy.rotation.set(b.tiltX + sway, b.rotY, sway * 0.45);
         _dummy.scale.set(b.scaleXZ * (0.65 + wave * 0.35), b.scaleY * local, b.scaleXZ * (0.65 + wave * 0.35));
@@ -1007,6 +1157,7 @@ export function GardenFlora({
             growthRef={growthRef}
             quality={quality}
             castShadow={castShadow}
+            season={season}
           />
         </Suspense>
       </ModelErrorBoundary>
@@ -1030,6 +1181,7 @@ export function GardenFlora({
               castShadow={castShadow}
               seed={101 + i * 73}
               species={tr.species}
+              season={season}
             />
           );
         }
@@ -1060,6 +1212,7 @@ export function GardenFlora({
                 growthRef={growthRef}
                 quality={quality}
                 castShadow={castShadow}
+                season={season}
               />
             </Suspense>
           </ModelErrorBoundary>
@@ -1071,8 +1224,9 @@ export function GardenFlora({
         <FernCluster
           key={`fern-${i}`}
           data={fn}
-          textures={textures}
           frondGeo={geos.fernFrond}
+          frondMatEven={fernMats.even}
+          frondMatOdd={fernMats.odd}
           growthRef={growthRef}
         />
       ))}
@@ -1082,7 +1236,7 @@ export function GardenFlora({
         <ShrubCluster
           key={`sh-${i}`}
           data={sh}
-          textures={textures}
+          shared={shrubShared}
           clusterGeo={geos.cluster}
           growthRef={growthRef}
           castShadow={castShadow}
@@ -1097,7 +1251,7 @@ export function GardenFlora({
               <GardenPlant
                 key={`pl-${pl.id}`}
                 data={pl}
-                textures={textures}
+                shared={plantShared}
                 growthRef={growthRef}
                 pollinationPulsesRef={pollinationPulsesRef}
                 petalGeo={geos.petal}
@@ -1117,6 +1271,7 @@ export function GardenFlora({
                 pondCenter={POND_CENTER}
                 quality={quality}
                 castShadow={castShadow}
+                season={season}
               />
             </Suspense>
           </ModelErrorBoundary>
@@ -1124,4 +1279,4 @@ export function GardenFlora({
       })()}
     </group>
   );
-}
+});

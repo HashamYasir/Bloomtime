@@ -11,7 +11,12 @@ import { emitGardenInteraction } from '../utils/reminderLogic';
 import { useBloomStore } from '../store/useBloomStore';
 import { createLilyPadGeometry, createPetalGeometry } from './geometries';
 import { LIGHTING_CONFIG } from './lightingConfig';
-import { computeMood } from './mood';
+import { computeSeasonalMood } from './mood';
+import {
+  type GardenSeason,
+  getSeasonEffectiveWeather,
+  getSeasonPalette,
+} from './seasons';
 import {
   KoiAgent,
   KoiProfile,
@@ -47,11 +52,14 @@ import {
   pondShoreWarp,
   streamChannelFactor,
 } from './terrain';
+import { getDockPostPositions } from './wildlifeConfig';
+
+const DOCK_POST_OBSTACLES = getDockPostPositions();
 
 interface WaterAndStreamsProps {
   layout: GardenLayoutV2;
   growthRef: React.MutableRefObject<number>;
-  completedSteps: number;
+  step3Done: boolean;
   reducedMotion: boolean;
   castShadow?: boolean;
   isBreakMode?: boolean;
@@ -59,6 +67,7 @@ interface WaterAndStreamsProps {
   weather?: WeatherMode;
   gardenSeed?: number;
   petalRippleQueueRef?: React.MutableRefObject<{ x: number; z: number }[]>;
+  season?: GardenSeason;
 }
 
 const WATER_VERTEX = `
@@ -226,10 +235,10 @@ const WATER_FRAGMENT = `
     float fresnelTilt = 1.0 - max(0.0, dot(N, V));
     float gradEnergy = clamp(length(waveGrad) * 4.5, 0.0, 1.0);
 
-    // Subtle soft sky-reflected tint & grazing Fresnel feel
-    vec3 waterBase = mix(uShallowColor, uDeepColor, pow(depthNorm, 0.85));
-    float skyBlend = 0.24 + 0.16 * (1.0 - depthNorm) + ripple * 0.08 + fresnelTilt * gradEnergy * 0.14;
-    vec3 col = mix(waterBase, uSkyReflect, clamp(skyBlend, 0.0, 0.62));
+    // Subtle soft sky-reflected tint & grazing Fresnel feel (reduced milky haze for clear jade depth)
+    vec3 waterBase = mix(uShallowColor, uDeepColor, pow(depthNorm, 0.78));
+    float skyBlend = 0.16 + 0.12 * (1.0 - depthNorm) + ripple * 0.06 + fresnelTilt * gradEnergy * 0.14;
+    vec3 col = mix(waterBase, uSkyReflect, clamp(skyBlend, 0.0, 0.46));
 
     // Gentle peach-gold sun / silver moon shimmer & fine surface glints
     vec3 reflCol = mix(vec3(0.95, 0.72, 0.50), vec3(0.76, 0.86, 1.0), uMoonlight);
@@ -252,8 +261,8 @@ const WATER_FRAGMENT = `
     float foam = smoothstep(0.042, 0.008, depth) * (0.35 + w1 * 0.65) * 0.28;
     col = mix(col, mix(vec3(0.78, 0.74, 0.66), vec3(0.62, 0.70, 0.80), uMoonlight), foam);
 
-    // Smooth opacity: translucent shallows revealing cobbles & koi, richer deep pools
-    float alpha = shoreFade * mix(0.46, 0.86, pow(depthNorm, 0.72)) * smoothstep(0.002, 0.08, uFill);
+    // Smooth opacity: clearer translucent shallows revealing cobbles & koi, calm jade deep pools
+    float alpha = shoreFade * mix(0.36, 0.74, pow(depthNorm, 0.76)) * smoothstep(0.002, 0.08, uFill);
 
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.92));
     #include <tonemapping_fragment>
@@ -375,6 +384,60 @@ const KOI_COLORS = [
 ];
 
 const KOI_COUNT = 6;
+const KOI_SCALES = [1.06, 0.94, 1.12, 0.88, 1.02, 0.92];
+
+/** Tapered stylized koi body (rounded broad shoulders tapering smoothly to narrow peduncle) */
+function createKoiBodyGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(0.046, 10, 8);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const zNorm = z / 0.046; // -1 tail .. +1 nose
+    const lengthZ = z * 2.55;
+    // Broad shoulder near zNorm = +0.28, narrow tapered tail toward zNorm = -1
+    const widthTaper =
+      zNorm >= 0
+        ? 1.0 + Math.sin(zNorm * Math.PI * 0.7) * 0.14 - Math.pow(zNorm, 2.2) * 0.28
+        : THREE.MathUtils.lerp(1.0, 0.28, Math.pow(-zNorm, 1.25));
+    const heightTaper = zNorm >= 0 ? 0.72 : THREE.MathUtils.lerp(0.72, 0.34, -zNorm);
+    pos.setXYZ(i, x * widthTaper, y * heightTaper, lengthZ);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Graceful forked crescent koi tail fin pivoting cleanly at peduncle (z = 0 -> -0.115) */
+function createKoiTailGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  const positions = new Float32Array([
+    0, 0.012, 0,
+    0, -0.012, 0,
+    0, 0.062, -0.108,
+    0, 0.0, -0.068,
+    0, -0.056, -0.102,
+  ]);
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setIndex([0, 3, 2, 0, 1, 3, 1, 4, 3]);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Swept translucent pectoral fin blade */
+function createKoiFinGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  const positions = new Float32Array([
+    0, 0, 0.018,
+    0, 0, -0.016,
+    0.068, -0.004, -0.022,
+    0.054, -0.006, -0.048,
+  ]);
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setIndex([0, 2, 1, 1, 2, 3]);
+  geo.computeVertexNormals();
+  return geo;
+}
 
 interface KoiMeshRefs {
   group: THREE.Group | null;
@@ -396,7 +459,7 @@ interface KoiMeshRefs {
 export function WaterAndStreams({
   layout,
   growthRef,
-  completedSteps,
+  step3Done,
   reducedMotion,
   castShadow = false,
   isBreakMode = false,
@@ -404,6 +467,7 @@ export function WaterAndStreams({
   weather = 'clear',
   gardenSeed = 101,
   petalRippleQueueRef,
+  season = 'spring',
 }: WaterAndStreamsProps) {
   const lotusItemRefs = useRef<(THREE.Group | null)[]>([]);
   const bloomRefs = useRef<(THREE.Group | null)[]>([]);
@@ -435,11 +499,70 @@ export function WaterAndStreams({
   const koiAgentsRef = useRef<KoiAgent[]>([]);
   const lilyMotionScratch = useRef({ dy: 0, tiltX: 0, tiltZ: 0, driftX: 0, driftZ: 0 });
 
-  useMemo(() => {
+  const koiSeedData = useMemo(() => {
     const profiles = Array.from({ length: KOI_COUNT }, (_, i) => createKoiProfile(i, gardenSeed + 503));
-    koiProfilesRef.current = profiles;
-    koiAgentsRef.current = profiles.map((p) => createKoiAgent(p, gardenSeed + 911, 0.72));
+    const agents = profiles.map((p) => createKoiAgent(p, gardenSeed + 911, 0.72));
+    return { profiles, agents };
   }, [gardenSeed]);
+
+  const koiAssets = useMemo(() => {
+    const body = createKoiBodyGeometry();
+    const spot = new THREE.SphereGeometry(0.036, 7, 6);
+    const tail = createKoiTailGeometry();
+    const fin = createKoiFinGeometry();
+    return { body, spot, tail, fin };
+  }, []);
+
+  const koiMats = useMemo(() => {
+    return Array.from({ length: KOI_COUNT }, (_, idx) => {
+      const palette = KOI_COLORS[idx % KOI_COLORS.length];
+      return {
+        body: new THREE.MeshStandardMaterial({
+          color: palette.body,
+          roughness: 0.36,
+          transparent: true,
+          opacity: 0,
+        }),
+        spot: new THREE.MeshStandardMaterial({
+          color: palette.spot,
+          roughness: 0.42,
+          transparent: true,
+          opacity: 0,
+        }),
+        tail: new THREE.MeshStandardMaterial({
+          color: palette.body,
+          roughness: 0.42,
+          transparent: true,
+          opacity: 0,
+          side: THREE.DoubleSide,
+        }),
+      };
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      koiAssets.body.dispose();
+      koiAssets.spot.dispose();
+      koiAssets.tail.dispose();
+      koiAssets.fin.dispose();
+    };
+  }, [koiAssets]);
+
+  useEffect(() => {
+    return () => {
+      koiMats.forEach((km) => {
+        km.body.dispose();
+        km.spot.dispose();
+        km.tail.dispose();
+      });
+    };
+  }, [koiMats]);
+
+  useEffect(() => {
+    koiProfilesRef.current = koiSeedData.profiles;
+    koiAgentsRef.current = koiSeedData.agents;
+  }, [koiSeedData]);
 
   const geos = useMemo(() => {
     const segX = 64;
@@ -601,6 +724,12 @@ export function WaterAndStreams({
   const tmpReedCol = useMemo(() => new THREE.Color(), []);
 
   useEffect(() => {
+    const pal = getSeasonPalette(season);
+    dryReedCol.set(pal.reedColors[0]);
+    lushReedCol.set(pal.reedColors[1]);
+  }, [season, dryReedCol, lushReedCol]);
+
+  useEffect(() => {
     const inst = pebblesRef.current;
     if (!inst) return;
     const c = new THREE.Color();
@@ -617,11 +746,48 @@ export function WaterAndStreams({
     if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
   }, [dummy, pebbles]);
 
+  const lilyAndRewardAssets = useMemo(
+    () => ({
+      padMatEven: new THREE.MeshStandardMaterial({ color: '#5D8A5E', roughness: 0.62, side: THREE.DoubleSide }),
+      padMatOdd: new THREE.MeshStandardMaterial({ color: '#719E6A', roughness: 0.62, side: THREE.DoubleSide }),
+      lotusPetalMat: new THREE.MeshStandardMaterial({ color: '#FAD6E0', roughness: 0.44, side: THREE.DoubleSide }),
+      lotusCenterGeo: new THREE.SphereGeometry(0.032, 8, 6),
+      lotusCenterMat: new THREE.MeshStandardMaterial({ color: '#F2DA7C', roughness: 0.52 }),
+      rewardRingGeo: new THREE.RingGeometry(0.88, 0.96, 56),
+      rewardRingMat: new THREE.MeshBasicMaterial({ color: '#FFE48A', transparent: true, opacity: 0.72, depthWrite: false }),
+      rewardPetalMat: new THREE.MeshStandardMaterial({
+        color: '#FFF0BC',
+        emissive: '#FFC74D',
+        emissiveIntensity: 0.82,
+        roughness: 0.32,
+        side: THREE.DoubleSide,
+      }),
+      rewardCenterGeo: new THREE.SphereGeometry(0.046, 8, 6),
+      rewardCenterMat: new THREE.MeshStandardMaterial({ color: '#FFF6D1', emissive: '#FFD25A', emissiveIntensity: 1.1 }),
+    }),
+    [],
+  );
+
   useEffect(() => {
     return () => {
       Object.values(geos).forEach((g) => g.dispose());
     };
   }, [geos]);
+
+  useEffect(() => {
+    return () => {
+      lilyAndRewardAssets.padMatEven.dispose();
+      lilyAndRewardAssets.padMatOdd.dispose();
+      lilyAndRewardAssets.lotusPetalMat.dispose();
+      lilyAndRewardAssets.lotusCenterGeo.dispose();
+      lilyAndRewardAssets.lotusCenterMat.dispose();
+      lilyAndRewardAssets.rewardRingGeo.dispose();
+      lilyAndRewardAssets.rewardRingMat.dispose();
+      lilyAndRewardAssets.rewardPetalMat.dispose();
+      lilyAndRewardAssets.rewardCenterGeo.dispose();
+      lilyAndRewardAssets.rewardCenterMat.dispose();
+    };
+  }, [lilyAndRewardAssets]);
 
   const pondUniforms = useMemo(
     () => ({
@@ -693,7 +859,7 @@ export function WaterAndStreams({
     };
   }, [pondUniforms, quality]);
 
-  const hasStep3Reward = completedSteps >= 3;
+  const hasStep3Reward = step3Done;
 
   const handleWaterPointerDown = (e: {
     pointerId: number;
@@ -782,7 +948,7 @@ export function WaterAndStreams({
     const simTime = simTimeRef.current;
 
     const p = isBreakMode ? 1 : growthRef.current;
-    const m = computeMood(p);
+    const m = computeSeasonalMood(p, season);
     const t = clock.getElapsedTime() * (reducedMotion ? 0.32 : 1) * m.rippleSpeed;
     const g = computeGardenGrowth(p);
     const fillVal = isBreakMode ? 1 : g.pondFill;
@@ -889,15 +1055,37 @@ export function WaterAndStreams({
         dt,
       );
 
+      // Gentle radial avoidance around wooden dock support posts
+      for (let pk = 0; pk < DOCK_POST_OBSTACLES.length; pk++) {
+        const [px, pz] = DOCK_POST_OBSTACLES[pk];
+        const dx = agent.x - px;
+        const dz = agent.z - pz;
+        const dSq = dx * dx + dz * dz;
+        const minR = 0.28;
+        if (dSq > 0.0001 && dSq < minR * minR) {
+          const d = Math.sqrt(dSq);
+          const nx = dx / d;
+          const nz = dz / d;
+          agent.x = px + nx * minR;
+          agent.z = pz + nz * minR;
+          const dot = agent.vx * nx + agent.vz * nz;
+          if (dot < 0) {
+            agent.vx -= 1.35 * dot * nx;
+            agent.vz -= 1.35 * dot * nz;
+          }
+        }
+      }
+
+      const bodySway = Math.sin(agent.tailPhase) * 0.065;
       grp.position.set(agent.x, agent.y, agent.z);
-      grp.rotation.set(agent.pitch, Math.atan2(agent.vx, agent.vz), 0);
-      grp.scale.setScalar(0.54 + emerge * 0.46);
+      grp.rotation.set(agent.pitch, Math.atan2(agent.vx, agent.vz) + bodySway, 0);
+      grp.scale.setScalar((0.54 + emerge * 0.46) * (KOI_SCALES[i % KOI_SCALES.length] ?? 1));
 
       if (refs.matBody) refs.matBody.opacity = alpha;
       if (refs.matSpot) refs.matSpot.opacity = alpha;
-      if (refs.matTail) refs.matTail.opacity = alpha * 0.86;
+      if (refs.matTail) refs.matTail.opacity = alpha * 0.78;
       if (refs.tail) {
-        refs.tail.rotation.y = Math.sin(agent.tailPhase) * 0.42;
+        refs.tail.rotation.y = Math.sin(agent.tailPhase - 0.55) * 0.44;
       }
     }
 
@@ -931,8 +1119,9 @@ export function WaterAndStreams({
       waterMeshRef.current.position.y = waterY;
     }
     if (pondMatRef.current) {
+      const effectiveWeather = getSeasonEffectiveWeather(season, weather);
       const rainStr =
-        weather === 'rain' ? (isBreakMode ? BREAK_RAIN_PRESENCE : computeRainPresence(p)) : 0;
+        effectiveWeather === 'rain' ? (isBreakMode ? BREAK_RAIN_PRESENCE : computeRainPresence(p)) : 0;
       pondMatRef.current.uniforms.uTime.value = t;
       pondMatRef.current.uniforms.uSimTime.value = simTime;
       pondMatRef.current.uniforms.uWaterY.value = waterY;
@@ -1091,13 +1280,10 @@ export function WaterAndStreams({
             rotation={[0, pad.rotY, 0]}
             visible={false}
           >
-            <mesh geometry={geos.lilyPad}>
-              <meshStandardMaterial
-                color={i % 2 === 0 ? '#5D8A5E' : '#719E6A'}
-                roughness={0.62}
-                side={THREE.DoubleSide}
-              />
-            </mesh>
+            <mesh
+              geometry={geos.lilyPad}
+              material={i % 2 === 0 ? lilyAndRewardAssets.padMatEven : lilyAndRewardAssets.padMatOdd}
+            />
             {pad.hasBloom && (
               <group
                 ref={(el) => {
@@ -1111,15 +1297,15 @@ export function WaterAndStreams({
                   <mesh
                     key={pIdx}
                     geometry={geos.lotusPetal}
+                    material={lilyAndRewardAssets.lotusPetalMat}
                     rotation={[0.95, (pIdx / 6) * Math.PI * 2, 0]}
-                  >
-                    <meshStandardMaterial color="#FAD6E0" roughness={0.44} side={THREE.DoubleSide} />
-                  </mesh>
+                  />
                 ))}
-                <mesh position={[0, 0.025, 0]}>
-                  <sphereGeometry args={[0.032, 8, 6]} />
-                  <meshStandardMaterial color="#F2DA7C" roughness={0.52} />
-                </mesh>
+                <mesh
+                  position={[0, 0.025, 0]}
+                  geometry={lilyAndRewardAssets.lotusCenterGeo}
+                  material={lilyAndRewardAssets.lotusCenterMat}
+                />
               </group>
             )}
           </group>
@@ -1132,10 +1318,12 @@ export function WaterAndStreams({
         position={[POND_CENTER[0], POND_MAX_SURFACE_Y + 0.026, POND_CENTER[1]]}
         visible={false}
       >
-        <mesh rotation={[-Math.PI / 2, 0, 0]} scale={[POND_RX * 0.78, POND_RZ * 0.78, 1]}>
-          <ringGeometry args={[0.88, 0.96, 56]} />
-          <meshBasicMaterial color="#FFE48A" transparent opacity={0.72} depthWrite={false} />
-        </mesh>
+        <mesh
+          geometry={lilyAndRewardAssets.rewardRingGeo}
+          material={lilyAndRewardAssets.rewardRingMat}
+          rotation={[-Math.PI / 2, 0, 0]}
+          scale={[POND_RX * 0.78, POND_RZ * 0.78, 1]}
+        />
         {[0, 1, 2, 3, 4, 5].map((idx) => {
           const a = (idx / 6) * Math.PI * 2 + 0.35;
           const rx = Math.cos(a) * (POND_RX * 0.68);
@@ -1146,77 +1334,59 @@ export function WaterAndStreams({
                 <mesh
                   key={p}
                   geometry={geos.lotusPetal}
+                  material={lilyAndRewardAssets.rewardPetalMat}
                   rotation={[1.05, (p / 6) * Math.PI * 2, 0]}
                   scale={[1.4, 1.32, 1.32]}
-                >
-                  <meshStandardMaterial
-                    color="#FFF0BC"
-                    emissive="#FFC74D"
-                    emissiveIntensity={0.82}
-                    roughness={0.32}
-                    side={THREE.DoubleSide}
-                  />
-                </mesh>
+                />
               ))}
-              <mesh position={[0, 0.04, 0]}>
-                <sphereGeometry args={[0.046, 8, 6]} />
-                <meshStandardMaterial color="#FFF6D1" emissive="#FFD25A" emissiveIntensity={1.1} />
-              </mesh>
+              <mesh
+                position={[0, 0.04, 0]}
+                geometry={lilyAndRewardAssets.rewardCenterGeo}
+                material={lilyAndRewardAssets.rewardCenterMat}
+              />
             </group>
           );
         })}
       </group>
 
       {Array.from({ length: KOI_COUNT }, (_, idx) => {
-        const palette = KOI_COLORS[idx % KOI_COLORS.length];
+        const km = koiMats[idx];
         return (
           <group
             key={`koi-${idx}`}
             ref={(el) => {
               koiRefs.current[idx].group = el;
+              koiRefs.current[idx].matBody = km.body;
+              koiRefs.current[idx].matSpot = km.spot;
+              koiRefs.current[idx].matTail = km.tail;
             }}
           >
-            <mesh rotation={[Math.PI / 2, 0, 0]} scale={[1, 1.55, 0.72]}>
-              <capsuleGeometry args={[0.044, 0.095, 4, 8]} />
-              <meshStandardMaterial
-                ref={(el) => {
-                  koiRefs.current[idx].matBody = el;
-                }}
-                color={palette.body}
-                roughness={0.42}
-                transparent
-                opacity={0}
-              />
-            </mesh>
-            <mesh position={[0, 0.015, 0.026]} scale={[0.9, 0.6, 1.1]}>
-              <sphereGeometry args={[0.036, 7, 6]} />
-              <meshStandardMaterial
-                ref={(el) => {
-                  koiRefs.current[idx].matSpot = el;
-                }}
-                color={palette.spot}
-                roughness={0.46}
-                transparent
-                opacity={0}
-              />
-            </mesh>
+            <mesh geometry={koiAssets.body} material={km.body} />
+            <mesh
+              geometry={koiAssets.spot}
+              material={km.spot}
+              position={[0, 0.017, 0.028]}
+              scale={[0.88, 0.56, 1.18]}
+            />
+            <mesh
+              geometry={koiAssets.fin}
+              material={km.tail}
+              position={[0.036, -0.004, 0.032]}
+            />
+            <mesh
+              geometry={koiAssets.fin}
+              material={km.tail}
+              position={[-0.036, -0.004, 0.032]}
+              scale={[-1, 1, 1]}
+            />
             <mesh
               ref={(el) => {
                 koiRefs.current[idx].tail = el;
               }}
-              position={[0, 0, -0.118]}
-            >
-              <boxGeometry args={[0.012, 0.058, 0.1]} />
-              <meshStandardMaterial
-                ref={(el) => {
-                  koiRefs.current[idx].matTail = el;
-                }}
-                color={palette.body}
-                roughness={0.48}
-                transparent
-                opacity={0}
-              />
-            </mesh>
+              geometry={koiAssets.tail}
+              material={km.tail}
+              position={[0, 0, -0.106]}
+            />
           </group>
         );
       })}

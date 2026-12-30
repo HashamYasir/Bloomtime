@@ -15,12 +15,33 @@ export const MASTER_GAIN_CEILING = 0.72;
 export const PAUSE_HUSH_MULTIPLIER = 0.24;
 export const COMPLETED_DUCK_MULTIPLIER = 0.52;
 
+export type AudioLayerKey = 'rain' | 'water' | 'wind' | 'birds' | 'ambience';
+
+export type AudioLayerVolumes = Record<AudioLayerKey, number>;
+
+export const AUDIO_LAYER_KEYS: readonly AudioLayerKey[] = [
+  'rain',
+  'water',
+  'wind',
+  'birds',
+  'ambience',
+];
+
+export const DEFAULT_LAYER_VOLUMES: Readonly<AudioLayerVolumes> = {
+  rain: 1,
+  water: 1,
+  wind: 1,
+  birds: 1,
+  ambience: 1,
+};
+
 export interface SoundMixInput {
   progress: number;
   mode: TimerMode;
   status: TimerStatus;
   weather?: WeatherMode | null;
   durationMinutes?: number;
+  layerVolumes?: Partial<AudioLayerVolumes>;
 }
 
 export interface SoundMixTarget {
@@ -56,6 +77,19 @@ export const BED_PANS: Record<AudioBedId, number> = {
 function clamp01(v: number): number {
   if (!Number.isFinite(v) || v <= 0) return 0;
   return v >= 1 ? 1 : v;
+}
+
+export function sanitizeLayerVolumes(raw: unknown): AudioLayerVolumes {
+  const out: AudioLayerVolumes = { ...DEFAULT_LAYER_VOLUMES };
+  if (!raw || typeof raw !== 'object') return out;
+  const obj = raw as Record<string, unknown>;
+  for (const key of AUDIO_LAYER_KEYS) {
+    const val = obj[key];
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      out[key] = Math.round(clamp01(val) * 100) / 100;
+    }
+  }
+  return out;
 }
 
 function roundGain(v: number): number {
@@ -258,6 +292,19 @@ export function computeSoundMix(input: SoundMixInput): SoundMixTarget {
     statusMult = COMPLETED_DUCK_MULTIPLIER;
   }
 
+  const layerVols = sanitizeLayerVolumes(input.layerVolumes);
+
+  // Relative user mixer multipliers (temple-bell and stone-milestone stay independent)
+  beds['rain-soft'] *= layerVols.rain;
+  beds['rain-water'] *= layerVols.rain;
+  beds['water-trickle'] *= layerVols.water;
+  beds['water-flow'] *= layerVols.water;
+  beds['air-dawn'] *= layerVols.wind;
+  beds['air-canopy'] *= layerVols.wind;
+  beds['reeds-shore'] *= layerVols.wind;
+  beds['snow-air'] *= layerVols.wind;
+  beds['insects-evening'] *= layerVols.ambience;
+
   for (const id of ALL_BED_IDS) {
     beds[id] = roundGain(beds[id] * statusMult * MASTER_GAIN_CEILING);
   }
@@ -272,27 +319,32 @@ export function computeSoundMix(input: SoundMixInput): SoundMixTarget {
   // Enforce max 4 simultaneous continuous beds including weather,
   // protecting active rain layers from eviction while focus rain is falling.
   const protectedBeds: AudioBedId[] =
-    weather === 'rain' && activeRainPresence > 0.004
+    weather === 'rain' && activeRainPresence > 0.004 && layerVols.rain > 0
       ? isDryBasin
         ? ['rain-soft']
         : ['rain-soft', 'rain-water']
       : [];
   const activeBedCount = enforceBedBudget(beds, protectedBeds);
 
+  const effectiveBirdWeight = layerVols.birds > 0 ? clamp01(birdWeight) : 0;
+  const effectiveBambooWeight = layerVols.ambience > 0 ? clamp01(bambooWeight) : 0;
+
   // Wildlife only runs during active live playback (never paused/idle/completed/dusk tail)
   const allowWildlife =
     status === 'running' &&
-    (mode === 'break' ? bambooWeight > 0.05 : birdWeight > 0.05 || bambooWeight > 0.05);
+    (mode === 'break'
+      ? effectiveBambooWeight > 0.05
+      : effectiveBirdWeight > 0.05 || effectiveBambooWeight > 0.05);
 
   return {
     beds,
     activeBedCount,
     bedPans: BED_PANS,
     fadeMs,
-    birdWeight: clamp01(birdWeight),
-    birdGain: roundGain(0.30 * MASTER_GAIN_CEILING),
-    bambooWeight: clamp01(bambooWeight),
-    bambooGain: roundGain(0.26 * MASTER_GAIN_CEILING),
+    birdWeight: effectiveBirdWeight,
+    birdGain: roundGain(0.30 * MASTER_GAIN_CEILING * layerVols.birds),
+    bambooWeight: effectiveBambooWeight,
+    bambooGain: roundGain(0.26 * MASTER_GAIN_CEILING * layerVols.ambience),
     allowWildlife,
     isDryBasin,
   };

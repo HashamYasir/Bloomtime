@@ -13,7 +13,9 @@ import { buildGardenKeepsakes } from './keepsakes';
 interface GardenEventsProps {
   gardenSeed: number;
   completedCount: number;
-  completedSteps: number;
+  step1Done: boolean;
+  step2Done: boolean;
+  step3Done: boolean;
   growthRef: React.MutableRefObject<number>;
   finaleTimeRef: React.MutableRefObject<number>;
   elapsedSecRef: React.MutableRefObject<number>;
@@ -43,14 +45,16 @@ const _dummy = new THREE.Object3D();
 export function GardenEvents({
   gardenSeed,
   completedCount,
-  completedSteps,
+  step1Done,
+  step2Done,
+  step3Done,
   growthRef,
   finaleTimeRef,
   elapsedSecRef,
   reducedMotion,
 }: GardenEventsProps) {
   const prevProgressRef = useRef<number>(growthRef.current);
-  const prevStepsRef = useRef<number>(completedSteps);
+  const prevFlagsRef = useRef<[boolean, boolean, boolean]>([step1Done, step2Done, step3Done]);
   const firedMilestonesRef = useRef<{ m25: boolean; m50: boolean; m75: boolean }>({
     m25: growthRef.current >= 0.25,
     m50: growthRef.current >= 0.5,
@@ -117,6 +121,50 @@ export function GardenEvents({
     }),
     [],
   );
+  const keepsakeGeos = useMemo(
+    () => ({
+      shrubA: new THREE.DodecahedronGeometry(0.17, 1),
+      shrubB: new THREE.DodecahedronGeometry(0.11, 1),
+      shrubBerry: new THREE.SphereGeometry(0.045, 7, 7),
+      flowerLeaf: new THREE.SphereGeometry(0.065, 7, 7),
+      flowerA: new THREE.DodecahedronGeometry(0.055, 0),
+      flowerB: new THREE.DodecahedronGeometry(0.042, 0),
+    }),
+    [],
+  );
+  const keepsakeMats = useMemo(
+    () => ({
+      stoneBase: new THREE.MeshStandardMaterial({ color: '#8E8B82', roughness: 0.92 }),
+      stonePost: new THREE.MeshStandardMaterial({ color: '#9A968D', roughness: 0.9 }),
+      stoneRoof: new THREE.MeshStandardMaterial({ color: '#7C7A74', roughness: 0.92 }),
+      lanternGlow: new THREE.MeshStandardMaterial({
+        color: '#FFE0A6',
+        emissive: '#FFB957',
+        emissiveIntensity: 0.85,
+        roughness: 0.5,
+        toneMapped: false,
+      }),
+      shrubDark: new THREE.MeshStandardMaterial({ color: '#587A4E', roughness: 0.86 }),
+      shrubLight: new THREE.MeshStandardMaterial({ color: '#678A5B', roughness: 0.86 }),
+      flowerLeaf: new THREE.MeshStandardMaterial({ color: '#5B7C50', roughness: 0.88 }),
+      byColor: new Map<string, { berry: THREE.MeshStandardMaterial; flower: THREE.MeshStandardMaterial }>(),
+    }),
+    [],
+  );
+  const hasActivePetalsRef = useRef(false);
+
+  useEffect(() => {
+    const inst = petalsMeshRef.current;
+    if (!inst) return;
+    _dummy.position.set(0, -100, 0);
+    _dummy.rotation.set(0, 0, 0);
+    _dummy.scale.setScalar(0.0001);
+    _dummy.updateMatrix();
+    for (let i = 0; i < MAX_BURST_PETALS; i++) {
+      inst.setMatrixAt(i, _dummy.matrix);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -126,8 +174,33 @@ export function GardenEvents({
       miniLanternGeo.post.dispose();
       miniLanternGeo.box.dispose();
       miniLanternGeo.roof.dispose();
+      Object.values(keepsakeGeos).forEach((g) => g.dispose());
+      keepsakeMats.stoneBase.dispose();
+      keepsakeMats.stonePost.dispose();
+      keepsakeMats.stoneRoof.dispose();
+      keepsakeMats.lanternGlow.dispose();
+      keepsakeMats.shrubDark.dispose();
+      keepsakeMats.shrubLight.dispose();
+      keepsakeMats.flowerLeaf.dispose();
+      keepsakeMats.byColor.forEach((entry) => {
+        entry.berry.dispose();
+        entry.flower.dispose();
+      });
+      keepsakeMats.byColor.clear();
     };
-  }, [ringGeo, petalGeo, miniLanternGeo]);
+  }, [ringGeo, petalGeo, miniLanternGeo, keepsakeGeos, keepsakeMats]);
+
+  const getColorMats = (hex: string) => {
+    let entry = keepsakeMats.byColor.get(hex);
+    if (!entry) {
+      entry = {
+        berry: new THREE.MeshStandardMaterial({ color: hex, roughness: 0.7 }),
+        flower: new THREE.MeshStandardMaterial({ color: hex, roughness: 0.68 }),
+      };
+      keepsakeMats.byColor.set(hex, entry);
+    }
+    return entry;
+  };
 
   const spawnRipple = (
     x: number,
@@ -177,25 +250,29 @@ export function GardenEvents({
       p.scale = 0.85 + (spawned % 4) * 0.16;
       spawned++;
     }
+    if (spawned > 0) hasActivePetalsRef.current = true;
   };
 
-  // Focus Path stone completion triggers a warm ripple from the corresponding stone
+  // Focus Path stone completion triggers a warm ripple from that exact stone's path & lantern
   useEffect(() => {
-    if (completedSteps > prevStepsRef.current) {
-      const idx = Math.max(0, Math.min(2, completedSteps - 1));
-      const stoneIdx = [1, 3, 5][idx] ?? 1;
-      const st = STEPPING_STONES[stoneIdx];
-      if (st) {
-        spawnRipple(st.x, groundHeightAt(st.x, st.z) + 0.06, st.z, '#FFE0A3', 2.6, 2.8);
-      }
-      const lantern = LANTERN_SPOTS[idx];
-      if (lantern) {
-        spawnRipple(lantern.x, groundHeightAt(lantern.x, lantern.z) + 0.12, lantern.z, '#FFD480', 1.85, 2.5);
+    const nextFlags: [boolean, boolean, boolean] = [step1Done, step2Done, step3Done];
+    const prevFlags = prevFlagsRef.current;
+    const sampleStones = [1, 4, 8];
+    for (let idx = 0; idx < 3; idx++) {
+      if (nextFlags[idx] && !prevFlags[idx]) {
+        const st = STEPPING_STONES[sampleStones[idx]];
+        if (st) {
+          spawnRipple(st.x, groundHeightAt(st.x, st.z) + 0.06, st.z, '#FFE0A3', 2.6, 2.8);
+        }
+        const lantern = LANTERN_SPOTS[idx];
+        if (lantern) {
+          spawnRipple(lantern.x, groundHeightAt(lantern.x, lantern.z) + 0.12, lantern.z, '#FFD480', 1.85, 2.5);
+        }
       }
     }
-    prevStepsRef.current = completedSteps;
+    prevFlagsRef.current = nextFlags;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [completedSteps]);
+  }, [step1Done, step2Done, step3Done]);
 
   // Persistent keepsakes capped at 20 representing completed sessions
   const keepsakes = useMemo(
@@ -204,6 +281,7 @@ export function GardenEvents({
   );
 
   useFrame((_, rawDelta) => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const dt = Math.min(rawDelta, 0.12);
     const p = growthRef.current;
     const prevP = prevProgressRef.current;
@@ -298,20 +376,15 @@ export function GardenEvents({
       mat.opacity = Math.sin(t * Math.PI) * 0.62 * (1 - t * 0.35);
     }
 
-    // Animate burst petals
+    // Animate burst petals (skip loop entirely when idle)
     const petalsMesh = petalsMeshRef.current;
-    if (petalsMesh) {
+    if (petalsMesh && hasActivePetalsRef.current) {
       const swayT = elapsedSecRef.current;
       let anyUpdated = false;
+      let stillActive = false;
       for (let i = 0; i < MAX_BURST_PETALS; i++) {
         const pt = petalData[i];
-        if (!pt.active) {
-          _dummy.position.set(0, -100, 0);
-          _dummy.scale.setScalar(0.0001);
-          _dummy.updateMatrix();
-          petalsMesh.setMatrixAt(i, _dummy.matrix);
-          continue;
-        }
+        if (!pt.active) continue;
         pt.age += dt;
         if (pt.age >= pt.life || pt.y < -0.5) {
           pt.active = false;
@@ -322,6 +395,7 @@ export function GardenEvents({
           anyUpdated = true;
           continue;
         }
+        stillActive = true;
         const tNorm = pt.age / pt.life;
         pt.vy -= dt * 0.38;
         pt.vx += Math.sin(swayT * 1.4 + i) * dt * 0.18;
@@ -339,6 +413,7 @@ export function GardenEvents({
         petalsMesh.setMatrixAt(i, _dummy.matrix);
         anyUpdated = true;
       }
+      hasActivePetalsRef.current = stillActive;
       if (anyUpdated) {
         petalsMesh.instanceMatrix.needsUpdate = true;
       }
@@ -395,27 +470,15 @@ export function GardenEvents({
                   rotation={[0, k.rotY, 0]}
                   scale={k.scale}
                 >
-                  <mesh geometry={miniLanternGeo.base} position={[0, 0.05, 0]}>
-                    <meshStandardMaterial color="#8E8B82" roughness={0.92} />
-                  </mesh>
-                  <mesh geometry={miniLanternGeo.post} position={[0, 0.2, 0]}>
-                    <meshStandardMaterial color="#9A968D" roughness={0.9} />
-                  </mesh>
-                  <mesh geometry={miniLanternGeo.box} position={[0, 0.36, 0]}>
-                    <meshStandardMaterial
-                      color="#FFE0A6"
-                      emissive="#FFB957"
-                      emissiveIntensity={0.85}
-                      roughness={0.5}
-                      toneMapped={false}
-                    />
-                  </mesh>
-                  <mesh geometry={miniLanternGeo.roof} position={[0, 0.47, 0]}>
-                    <meshStandardMaterial color="#7C7A74" roughness={0.92} />
-                  </mesh>
+                  <mesh geometry={miniLanternGeo.base} material={keepsakeMats.stoneBase} position={[0, 0.05, 0]} />
+                  <mesh geometry={miniLanternGeo.post} material={keepsakeMats.stonePost} position={[0, 0.2, 0]} />
+                  <mesh geometry={miniLanternGeo.box} material={keepsakeMats.lanternGlow} position={[0, 0.36, 0]} />
+                  <mesh geometry={miniLanternGeo.roof} material={keepsakeMats.stoneRoof} position={[0, 0.47, 0]} />
                 </group>
               );
             }
+
+            const colorMats = getColorMats(k.color);
 
             if (k.kind === 'mini-shrub') {
               return (
@@ -425,18 +488,9 @@ export function GardenEvents({
                   rotation={[0, k.rotY, 0]}
                   scale={k.scale}
                 >
-                  <mesh position={[0, 0.14, 0]}>
-                    <dodecahedronGeometry args={[0.17, 1]} />
-                    <meshStandardMaterial color="#587A4E" roughness={0.86} />
-                  </mesh>
-                  <mesh position={[0.12, 0.1, 0.06]}>
-                    <dodecahedronGeometry args={[0.11, 1]} />
-                    <meshStandardMaterial color="#678A5B" roughness={0.86} />
-                  </mesh>
-                  <mesh position={[-0.08, 0.24, 0.04]}>
-                    <sphereGeometry args={[0.045, 7, 7]} />
-                    <meshStandardMaterial color={k.color} roughness={0.7} />
-                  </mesh>
+                  <mesh geometry={keepsakeGeos.shrubA} material={keepsakeMats.shrubDark} position={[0, 0.14, 0]} />
+                  <mesh geometry={keepsakeGeos.shrubB} material={keepsakeMats.shrubLight} position={[0.12, 0.1, 0.06]} />
+                  <mesh geometry={keepsakeGeos.shrubBerry} material={colorMats.berry} position={[-0.08, 0.24, 0.04]} />
                 </group>
               );
             }
@@ -448,18 +502,9 @@ export function GardenEvents({
                 rotation={[0, k.rotY, 0]}
                 scale={k.scale}
               >
-                <mesh position={[0, 0.08, 0]}>
-                  <sphereGeometry args={[0.065, 7, 7]} />
-                  <meshStandardMaterial color="#5B7C50" roughness={0.88} />
-                </mesh>
-                <mesh position={[0, 0.15, 0]}>
-                  <dodecahedronGeometry args={[0.055, 0]} />
-                  <meshStandardMaterial color={k.color} roughness={0.68} />
-                </mesh>
-                <mesh position={[0.08, 0.11, -0.05]}>
-                  <dodecahedronGeometry args={[0.042, 0]} />
-                  <meshStandardMaterial color={k.color} roughness={0.68} />
-                </mesh>
+                <mesh geometry={keepsakeGeos.flowerLeaf} material={keepsakeMats.flowerLeaf} position={[0, 0.08, 0]} />
+                <mesh geometry={keepsakeGeos.flowerA} material={colorMats.flower} position={[0, 0.15, 0]} />
+                <mesh geometry={keepsakeGeos.flowerB} material={colorMats.flower} position={[0.08, 0.11, -0.05]} />
               </group>
             );
           })}

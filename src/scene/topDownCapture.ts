@@ -99,7 +99,7 @@ export function captureGardenTopDown(
   const srcH = srcCanvas.height;
   if (srcW < 64 || srcH < 64) return false;
 
-  const desired = getTopDownResolution(quality);
+  const desired = getTopDownResolution(quality, req.enlarged);
   const scaleDown = Math.min(1, srcW / desired.width, srcH / desired.height);
   const capW = Math.max(160, Math.floor(desired.width * scaleDown));
   const capH = Math.max(96, Math.floor(desired.height * scaleDown));

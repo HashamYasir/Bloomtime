@@ -3,12 +3,13 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { QualityTier } from '../utils/detectSoftwareGl';
 import { JAPANESE_THEME } from '../utils/japaneseTheme';
-import { computeGardenGrowth, computePlantProgress } from '../utils/growthMath';
+import { computeGardenGrowth, computePlantProgress, computeRainPresence } from '../utils/growthMath';
 import { createDriftingPetalGeometry } from './geometries';
 import { POND_CENTER, PlantPlacement, TORII_ANCHOR, groundHeightAt } from './terrain';
 import { HERO_TREE_ANCHORS, WISTERIA_ANCHOR } from './layout';
 import { LIGHTING_CONFIG } from './lightingConfig';
-import { computeBreakMood, computeMood } from './mood';
+import { computeBreakMood, computeSeasonalMood } from './mood';
+import { type GardenSeason, getSeasonPalette } from './seasons';
 import { ModelErrorBoundary, useButterflyAsset, useFlyingGullAsset } from './ModelRegistry';
 
 interface EcosystemProps {
@@ -19,6 +20,7 @@ interface EcosystemProps {
   reducedMotion: boolean;
   quality: QualityTier;
   isBreakMode?: boolean;
+  season?: GardenSeason;
 }
 
 const BURST_POOL = 24;
@@ -100,6 +102,7 @@ function ButterflyActor({
   useEffect(() => () => wingGeo.dispose(), [wingGeo]);
 
   useFrame(({ clock }) => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const grp = grpRef.current;
     if (!grp) return;
     const g = computeGardenGrowth(growthRef.current);
@@ -242,6 +245,7 @@ function BeeActor({
   });
 
   useFrame(({ clock }) => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const grp = grpRef.current;
     if (!grp) return;
     const g = computeGardenGrowth(growthRef.current);
@@ -352,6 +356,7 @@ function DragonflyActor({
   const bodyColors = ['#48A5A8', '#5E8ED1', '#6BB59A'];
 
   useFrame(({ clock }) => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const grp = grpRef.current;
     if (!grp) return;
     const g = computeGardenGrowth(growthRef.current);
@@ -411,6 +416,7 @@ function PerchedBirds({
   const sakuraY = useMemo(() => groundHeightAt(HERO_TREE_ANCHORS[0].x, HERO_TREE_ANCHORS[0].z), []);
 
   useFrame(({ clock }) => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const g = computeGardenGrowth(growthRef.current);
     const vis = g.birdActivity > 0.005;
     const t = clock.getElapsedTime();
@@ -509,6 +515,7 @@ function FlyingGullFlockGLB({
 }
 
 function DistantBirds({
+  growthRef,
   reducedMotion,
 }: {
   growthRef: React.MutableRefObject<number>;
@@ -526,9 +533,12 @@ function DistantBirds({
   );
 
   useFrame(({ clock }) => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     if (!grpRef.current) return;
     const t = clock.getElapsedTime();
-    // Always softly present soaring in the distant upper-right bright sky (like reference)
+    const g = computeGardenGrowth(growthRef.current);
+    // Softly emerge from misty dawn silhouettes into graceful soaring birds in the clearing sky
+    const birdVis = 0.42 + 0.58 * g.birdActivity;
     grpRef.current.visible = true;
     const drift = reducedMotion ? 0.08 : 0.22;
     const glideX = 6.2 + Math.sin(t * drift * 0.35) * 3.8;
@@ -542,7 +552,7 @@ function DistantBirds({
       // Subtle graceful wing-beat & soaring bank oscillation
       const flap = Math.sin(t * (reducedMotion ? 1.8 : 3.4) + b.phase);
       mesh.position.y = b.oy + Math.sin(t * 1.1 + b.phase) * 0.14;
-      mesh.scale.set(b.scale, b.scale * (0.76 + flap * 0.28), b.scale);
+      mesh.scale.set(b.scale * birdVis, b.scale * birdVis * (0.76 + flap * 0.28), b.scale * birdVis);
       mesh.rotation.z = flap * 0.12 + 0.06;
       mesh.rotation.x = 0.06 + Math.cos(t * 0.7 + b.phase) * 0.04;
     }
@@ -589,13 +599,16 @@ export function Ecosystem({
   reducedMotion,
   quality,
   isBreakMode = false,
+  season = 'spring',
 }: EcosystemProps) {
   const skyMatRef = useRef<THREE.ShaderMaterial>(null);
   const pollenRef = useRef<THREE.InstancedMesh>(null);
   const petalsRef = useRef<THREE.InstancedMesh>(null);
+  const petalMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const fireflyRef = useRef<THREE.InstancedMesh>(null);
   const fireflyMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const burstsRef = useRef<THREE.InstancedMesh>(null);
+  const seasonPalette = useMemo(() => getSeasonPalette(season), [season]);
 
   const pollenCount = quality === 'low' ? 18 : quality === 'medium' ? 28 : 38;
   const petalCount = quality === 'low' ? 26 : quality === 'medium' ? 42 : 58;
@@ -684,9 +697,23 @@ export function Ecosystem({
     [fireflyCount],
   );
 
+  useEffect(() => {
+    const mesh = petalsRef.current;
+    if (!mesh) return;
+    const c = new THREE.Color();
+    for (let i = 0; i < petalCount; i++) {
+      c.set(season === 'spring' ? '#FFFFFF' : seasonPalette.driftColors[i % seasonPalette.driftColors.length]);
+      mesh.setColorAt(i, c);
+    }
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    if (petalMatRef.current) {
+      petalMatRef.current.color.set(season === 'spring' ? JAPANESE_THEME.petalDriftColor : '#FFFFFF');
+    }
+  }, [season, seasonPalette, petalCount]);
+
   const skyUniforms = useMemo(
     () => {
-      const m0 = computeMood(0);
+      const m0 = computeSeasonalMood(0, 'spring');
       return {
         uZenithColor: { value: new THREE.Color(m0.skyZenith) },
         uMidColor: { value: new THREE.Color(m0.skyMid) },
@@ -705,20 +732,12 @@ export function Ecosystem({
     [],
   );
 
-  const zenM = useMemo(() => new THREE.Color(LIGHTING_CONFIG.sky.zenithMorning), []);
-  const zenB = useMemo(() => new THREE.Color(LIGHTING_CONFIG.sky.zenithBloom), []);
-  const midM = useMemo(() => new THREE.Color(LIGHTING_CONFIG.sky.midMorning), []);
-  const midB = useMemo(() => new THREE.Color(LIGHTING_CONFIG.sky.midBloom), []);
-  const horM = useMemo(() => new THREE.Color(LIGHTING_CONFIG.sky.horizonMorning), []);
-  const horB = useMemo(() => new THREE.Color(LIGHTING_CONFIG.sky.horizonBloom), []);
-  const cldM = useMemo(() => new THREE.Color(LIGHTING_CONFIG.sky.cloudTintMorning), []);
-  const cldB = useMemo(() => new THREE.Color(LIGHTING_CONFIG.sky.cloudTintBloom), []);
-
   useFrame(({ clock }, delta) => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const dt = Math.min(delta, 0.05);
     const t = clock.getElapsedTime();
     const g = computeGardenGrowth(growthRef.current);
-    const m = isBreakMode ? computeBreakMood() : computeMood(growthRef.current);
+    const m = isBreakMode ? computeBreakMood() : computeSeasonalMood(growthRef.current, season);
 
     if (skyMatRef.current) {
       skyMatRef.current.uniforms.uZenithColor.value.set(m.skyZenith);
@@ -757,20 +776,21 @@ export function Ecosystem({
     }
 
     if (petalsRef.current) {
-      const petalVis = isBreakMode ? 0.65 : g.fallingPetals;
+      const petalVis = !seasonPalette.driftVisible ? 0 : isBreakMode ? 0.65 : g.fallingPetals;
       petalsRef.current.visible = petalVis > 0.005;
       if (petalsRef.current.visible) {
+        const breezeCalm = isBreakMode ? 0.65 : 0.72 + 0.28 * computeRainPresence(growthRef.current);
         const act = 0.25 + petalVis * 0.85;
         for (let idx = 0; idx < petalSeeds.length; idx++) {
           const pt = petalSeeds[idx];
           const localAppear = Math.min(1, Math.max(0, (petalVis - (idx / petalSeeds.length) * 0.45) / 0.55));
           const fall = (((pt.yOff - t * pt.speed * (reducedMotion ? 0.35 : 1)) % 5.2) + 5.2) % 5.2;
-          const swayX = Math.sin(t * 0.9 + pt.phase) * 0.5;
+          const swayX = Math.sin(t * 0.9 + pt.phase) * 0.5 * breezeCalm;
           const px = pt.x + swayX;
           const py = fall + 0.1;
-          const pz = pt.z + Math.cos(t * 0.7 + pt.phase) * 0.32;
+          const pz = pt.z + Math.cos(t * 0.7 + pt.phase) * 0.32 * breezeCalm;
           _dummy.position.set(px, py, pz);
-          _dummy.rotation.set(t * 0.9 + pt.phase, t * 0.6, Math.sin(t + pt.phase) * 0.8);
+          _dummy.rotation.set(t * 0.9 + pt.phase, t * 0.6, Math.sin(t + pt.phase) * 0.8 * breezeCalm);
           _dummy.scale.setScalar(Math.max(0.0001, 0.078 * act * localAppear));
           _dummy.updateMatrix();
           petalsRef.current.setMatrixAt(idx, _dummy.matrix);
@@ -946,9 +966,10 @@ export function Ecosystem({
         <meshBasicMaterial color="#FBE89E" transparent opacity={0.85} depthWrite={false} />
       </instancedMesh>
 
-      {/* Delicate notched drifting sakura petals */}
+      {/* Delicate notched drifting sakura petals / autumn leaves (quiet in winter) */}
       <instancedMesh ref={petalsRef} args={[petalGeo, undefined, petalCount]} frustumCulled={false}>
         <meshBasicMaterial
+          ref={petalMatRef}
           color={JAPANESE_THEME.petalDriftColor}
           transparent
           opacity={0.92}
@@ -956,34 +977,37 @@ export function Ecosystem({
         />
       </instancedMesh>
 
-      {JAPANESE_THEME.butterflyColors.map((col, idx) => (
-        <ButterflyActor
-          key={`bf-${idx}`}
-          color={col}
-          plants={plants}
-          growthRef={growthRef}
-          pollinationPulsesRef={pollinationPulsesRef}
-          triggerBurst={triggerBurst}
-          index={idx}
-          reducedMotion={reducedMotion}
-        />
-      ))}
+      {seasonPalette.insectsActive &&
+        JAPANESE_THEME.butterflyColors.map((col, idx) => (
+          <ButterflyActor
+            key={`bf-${idx}`}
+            color={col}
+            plants={plants}
+            growthRef={growthRef}
+            pollinationPulsesRef={pollinationPulsesRef}
+            triggerBurst={triggerBurst}
+            index={idx}
+            reducedMotion={reducedMotion}
+          />
+        ))}
 
-      {[0, 1, 2].map((idx) => (
-        <BeeActor
-          key={`bee-${idx}`}
-          plants={plants}
-          growthRef={growthRef}
-          pollinationPulsesRef={pollinationPulsesRef}
-          triggerBurst={triggerBurst}
-          index={idx}
-          reducedMotion={reducedMotion}
-        />
-      ))}
+      {seasonPalette.insectsActive &&
+        [0, 1, 2].map((idx) => (
+          <BeeActor
+            key={`bee-${idx}`}
+            plants={plants}
+            growthRef={growthRef}
+            pollinationPulsesRef={pollinationPulsesRef}
+            triggerBurst={triggerBurst}
+            index={idx}
+            reducedMotion={reducedMotion}
+          />
+        ))}
 
-      {[0, 1, 2].map((idx) => (
-        <DragonflyActor key={`df-${idx}`} index={idx} growthRef={growthRef} reducedMotion={reducedMotion} />
-      ))}
+      {seasonPalette.insectsActive &&
+        [0, 1, 2].map((idx) => (
+          <DragonflyActor key={`df-${idx}`} index={idx} growthRef={growthRef} reducedMotion={reducedMotion} />
+        ))}
 
       <PerchedBirds growthRef={growthRef} reducedMotion={reducedMotion} />
       <DistantBirds growthRef={growthRef} reducedMotion={reducedMotion} />

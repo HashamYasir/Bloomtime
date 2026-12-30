@@ -97,7 +97,7 @@ export function PlayfulReminder({ toast, reducedMotion }: PlayfulReminderProps) 
       data-category={reminder.category}
       data-source={reminder.source}
       data-visible={visible ? 'true' : 'false'}
-      className={`pointer-events-none fixed left-1/2 top-[max(3.65rem,calc(env(safe-area-inset-top)+3.25rem))] z-[120] w-max max-w-[min(340px,calc(100vw-2rem))] -translate-x-1/2 sm:top-[max(4.75rem,calc(env(safe-area-inset-top)+4.1rem))] ${
+      className={`pointer-events-none fixed left-1/2 top-[max(4.15rem,calc(env(safe-area-inset-top)+3.65rem))] z-[120] w-max max-w-[min(340px,calc(100vw-2rem))] -translate-x-1/2 sm:top-[max(4.75rem,calc(env(safe-area-inset-top)+4.1rem))] ${
         visible
           ? reducedMotion
             ? 'reminder-enter-fade'

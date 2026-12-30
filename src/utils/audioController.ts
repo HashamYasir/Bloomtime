@@ -8,7 +8,14 @@ import {
   WATER_DROP_IDS,
   resolveAudioAssetUrls,
 } from './audioManifest';
-import { COMPLETED_DUCK_MULTIPLIER, SoundMixInput, computeSoundMix } from './soundMix';
+import {
+  AudioLayerVolumes,
+  COMPLETED_DUCK_MULTIPLIER,
+  DEFAULT_LAYER_VOLUMES,
+  SoundMixInput,
+  computeSoundMix,
+  sanitizeLayerVolumes,
+} from './soundMix';
 
 export interface HowlLike {
   play: (id?: number) => number;
@@ -162,6 +169,7 @@ export class BloomAudioController {
   private enabled = false;
   private disposed = false;
   private epoch = 0;
+  private layerVolumes: AudioLayerVolumes = { ...DEFAULT_LAYER_VOLUMES };
 
   private lastSnapshot: AudioSnapshot = {
     progress: 0,
@@ -177,6 +185,7 @@ export class BloomAudioController {
   private bambooTimer: unknown | null = null;
   private preloadTimer: unknown | null = null;
   private bellDuckTimer: unknown | null = null;
+  private suspendTimer: unknown | null = null;
   private lastAccentAtMs = -Infinity;
   private lastBirdId: AudioAccentId | null = null;
   private lastWaterDropId: AudioAccentId | null = null;
@@ -243,6 +252,23 @@ export class BloomAudioController {
     return this.slots.get(id)?.howl !== null;
   }
 
+  public getLayerVolumes(): AudioLayerVolumes {
+    return { ...this.layerVolumes };
+  }
+
+  /**
+   * Adjusts relative layer gains smoothly without restarting active tracks or
+   * resetting wildlife schedules. Safe to call while muted (does not load assets).
+   */
+  public setLayerVolumes(next: Partial<AudioLayerVolumes>): void {
+    if (this.disposed) return;
+    this.layerVolumes = sanitizeLayerVolumes({ ...this.layerVolumes, ...next });
+    this.lastMixKey = '';
+    if (!this.enabled || this.isPreviewMode()) return;
+    this.applyMix(this.lastSnapshot, 180);
+    this.ensureWildlifeTimers(this.lastSnapshot);
+  }
+
   /**
    * Enables or disables audio strictly from a user gesture (or explicit silence).
    * Restored preferences must NEVER call setEnabled(true) automatically on boot.
@@ -263,8 +289,12 @@ export class BloomAudioController {
       this.enabled = true;
       this.epoch++;
       this.lastMixKey = '';
-      this.adapter.unlock?.();
-      this.adapter.resumeContext?.();
+      if (this.suspendTimer !== null) {
+        this.clock.clearTimeout(this.suspendTimer);
+        this.suspendTimer = null;
+      }
+      this.safeAdapterCall(() => this.adapter.unlock?.());
+      this.safeAdapterCall(() => this.adapter.resumeContext?.());
 
       // Prioritize current state beds + completion bell immediately after opt-in
       this.ensureLoaded('temple-bell', this.epoch);
@@ -274,13 +304,19 @@ export class BloomAudioController {
     } else {
       const wasEnabled = this.enabled;
       this.enabled = false;
-      this.epoch++; // invalidates all late callbacks & queued timers
+      const muteEpoch = ++this.epoch; // invalidates all late callbacks & queued timers
       this.lastMixKey = '';
       this.clearAllTimers();
       this.bellActive = false;
 
       if (wasEnabled) {
         this.silenceAllVoices(MUTE_FADE_MS);
+        this.suspendTimer = this.clock.setTimeout(() => {
+          this.suspendTimer = null;
+          if (!this.disposed && !this.enabled && this.epoch === muteEpoch) {
+            this.safeAdapterCall(() => this.adapter.suspendContext?.());
+          }
+        }, MUTE_FADE_MS + 40);
       } else {
         this.silenceAllVoices(0);
       }
@@ -309,7 +345,7 @@ export class BloomAudioController {
     this.lastMixKey = mixKey;
 
     const statusChanged = prev.status !== snapshot.status || prev.mode !== snapshot.mode;
-    const mix = computeSoundMix(snapshot);
+    const mix = this.computeCurrentMix(snapshot);
     const rampMs = statusChanged ? CONTROL_FADE_MS : mix.fadeMs;
 
     this.applyMix(snapshot, rampMs);
@@ -333,7 +369,7 @@ export class BloomAudioController {
     if (this.disposed) return;
     this.lastSnapshot = { ...snapshot };
     if (!this.enabled || this.isPreviewMode()) return;
-    this.adapter.resumeContext?.();
+    this.safeAdapterCall(() => this.adapter.resumeContext?.());
     this.clearWildlifeTimers();
     this.lastMixKey = '';
     this.applyMix(snapshot, CONTROL_FADE_MS);
@@ -407,16 +443,44 @@ export class BloomAudioController {
       if (s && s.soundId !== null) return false;
     }
 
+    const waterMult = this.layerVolumes.water;
+    if (waterMult <= 0) return false;
+
     const candidates = WATER_DROP_IDS.filter((id) => id !== this.lastWaterDropId);
     const pick = candidates[Math.floor(this.rng() * candidates.length)] ?? WATER_DROP_IDS[0];
     const safePan = Math.max(-0.38, Math.min(0.38, pan));
     const clampedIntensity = Math.max(0.2, Math.min(1.15, intensity));
-    const vol = (0.095 + this.rng() * 0.035) * clampedIntensity;
+    const vol = (0.095 + this.rng() * 0.035) * clampedIntensity * waterMult;
 
     this.lastWaterDropId = pick;
     this.lastWaterDropAtMs = now;
     this.playOneShot(pick, vol, this.epoch, safePan);
     this.stats.waterDropPlays++;
+    return true;
+  }
+
+  /**
+   * Plays the existing bamboo-knock sound synced precisely with the shishi-odoshi
+   * bamboo fountain striking stone. Respects mute, preview mode, bell ducking,
+   * minimum accent gap, and resets the autonomous bamboo timer so it never double-knocks.
+   */
+  public playBambooKnockSynced(): boolean {
+    if (this.disposed || !this.enabled || this.isPreviewMode()) return false;
+    if (this.bellActive) return false;
+    const cur = this.computeCurrentMix(this.lastSnapshot);
+    if (!cur.allowWildlife || cur.bambooWeight <= 0.04 || cur.bambooGain <= 0) return false;
+
+    const now = this.clock.now();
+    if (now - this.lastAccentAtMs < 8000) return false;
+
+    this.lastAccentAtMs = now;
+    this.playOneShot('bamboo-knock', cur.bambooGain, this.epoch);
+    this.stats.bambooPlays++;
+    if (this.bambooTimer !== null) {
+      this.clock.clearTimeout(this.bambooTimer);
+      this.bambooTimer = null;
+    }
+    this.startBambooTimer(this.epoch);
     return true;
   }
 
@@ -530,8 +594,20 @@ export class BloomAudioController {
   // Internals
   // -------------------------------------------------------------------------
 
+  private safeAdapterCall(fn: () => void): void {
+    try {
+      fn();
+    } catch {
+      // Never allow audio-context quirks to interrupt timer or session logic
+    }
+  }
+
+  private computeCurrentMix(snapshot: AudioSnapshot) {
+    return computeSoundMix({ ...snapshot, layerVolumes: this.layerVolumes });
+  }
+
   private applyMix(snapshot: AudioSnapshot, rampMs: number, extraMult = 1.0): void {
-    const mix = computeSoundMix(snapshot);
+    const mix = this.computeCurrentMix(snapshot);
     const duckMult = this.bellActive ? Math.min(extraMult, 0.45 / COMPLETED_DUCK_MULTIPLIER) : extraMult;
     const now = this.clock.now();
 
@@ -573,22 +649,26 @@ export class BloomAudioController {
     slot.failed = false;
     this.stats.assetLoads++;
 
-    slot.howl = this.adapter.createHowl(
-      {
-        src,
-        loop: meta.loop,
-        volume: 0,
-        preload: true,
-        html5: false,
-        pan: meta.pan,
-      },
-      {
-        onload: () => this.handleAssetLoad(id, epochAtRequest),
-        onloaderror: () => this.handleAssetLoadError(id, epochAtRequest),
-        onplayerror: () => this.handleAssetPlayError(id, epochAtRequest),
-        onend: () => this.handleAssetEnd(id, epochAtRequest),
-      },
-    );
+    try {
+      slot.howl = this.adapter.createHowl(
+        {
+          src,
+          loop: meta.loop,
+          volume: 0,
+          preload: true,
+          html5: false,
+          pan: meta.pan,
+        },
+        {
+          onload: () => this.handleAssetLoad(id, epochAtRequest),
+          onloaderror: () => this.handleAssetLoadError(id, epochAtRequest),
+          onplayerror: () => this.handleAssetPlayError(id, epochAtRequest),
+          onend: () => this.handleAssetEnd(id, epochAtRequest),
+        },
+      );
+    } catch {
+      this.handleAssetLoadError(id, epochAtRequest);
+    }
   }
 
   private handleAssetLoad(id: AudioAssetId, epochAtRequest: number): void {
@@ -603,7 +683,7 @@ export class BloomAudioController {
 
     const meta = AUDIO_MANIFEST[id];
     if (meta.loop && slot.targetVol > 0) {
-      const mix = computeSoundMix(this.lastSnapshot);
+      const mix = this.computeCurrentMix(this.lastSnapshot);
       const pan = mix.bedPans[id as AudioBedId] ?? meta.pan;
       this.startOrFadeBed(slot, slot.targetVol, mix.fadeMs, pan, this.clock.now());
     } else if (!meta.loop && slot.pendingPlay) {
@@ -650,7 +730,7 @@ export class BloomAudioController {
     const slot = this.slots.get(id);
     if (!slot || this.disposed || !this.enabled || epochAtRequest !== this.epoch) return;
     this.stats.playErrors++;
-    this.adapter.unlock?.();
+    this.safeAdapterCall(() => this.adapter.unlock?.());
   }
 
   private handleAssetEnd(id: AudioAssetId, epochAtRequest: number): void {
@@ -844,7 +924,7 @@ export class BloomAudioController {
 
   private ensureWildlifeTimers(snapshot: AudioSnapshot): void {
     if (!this.enabled || this.disposed || this.isPreviewMode()) return;
-    const mix = computeSoundMix(snapshot);
+    const mix = this.computeCurrentMix(snapshot);
     if (!mix.allowWildlife) {
       this.clearWildlifeTimers();
       return;
@@ -875,8 +955,8 @@ export class BloomAudioController {
     this.birdTimer = this.clock.setTimeout(() => {
       this.birdTimer = null;
       if (this.disposed || !this.enabled || this.epoch !== schedEpoch) return;
-      const cur = computeSoundMix(this.lastSnapshot);
-      if (!cur.allowWildlife || cur.birdWeight <= 0.05 || this.bellActive) return;
+      const cur = this.computeCurrentMix(this.lastSnapshot);
+      if (!cur.allowWildlife || cur.birdWeight <= 0.05 || cur.birdGain <= 0 || this.bellActive) return;
 
       const now = this.clock.now();
       if (now - this.lastAccentAtMs >= minGapMs && this.rng() <= cur.birdWeight) {
@@ -902,8 +982,8 @@ export class BloomAudioController {
     this.bambooTimer = this.clock.setTimeout(() => {
       this.bambooTimer = null;
       if (this.disposed || !this.enabled || this.epoch !== schedEpoch) return;
-      const cur = computeSoundMix(this.lastSnapshot);
-      if (!cur.allowWildlife || cur.bambooWeight <= 0.05 || this.bellActive) return;
+      const cur = this.computeCurrentMix(this.lastSnapshot);
+      if (!cur.allowWildlife || cur.bambooWeight <= 0.05 || cur.bambooGain <= 0 || this.bellActive) return;
 
       const now = this.clock.now();
       if (now - this.lastAccentAtMs >= minGapMs && this.rng() <= cur.bambooWeight) {
@@ -935,6 +1015,10 @@ export class BloomAudioController {
     if (this.bellDuckTimer !== null) {
       this.clock.clearTimeout(this.bellDuckTimer);
       this.bellDuckTimer = null;
+    }
+    if (this.suspendTimer !== null) {
+      this.clock.clearTimeout(this.suspendTimer);
+      this.suspendTimer = null;
     }
     for (const slot of this.slots.values()) {
       if (slot.retireTimer !== null) {

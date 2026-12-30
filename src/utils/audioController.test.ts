@@ -415,3 +415,89 @@ test('1-minute rainy focus sessions preload rain + birds early and schedule bird
   ctrl.dispose();
 });
 
+test('setLayerVolumes smoothly retargets live beds without restarting voices and respects water drop scaling', () => {
+  const clock = new FakeClock();
+  const { adapter, records } = makeFakeAdapter(true);
+  const ctrl = new BloomAudioController({ adapter, clock, rng: () => 0.25 });
+
+  // Setting volumes while muted makes zero asset requests
+  ctrl.setLayerVolumes({ water: 0.5, wind: 0.4 });
+  assert.equal(records.length, 0);
+  assert.deepEqual(ctrl.getLayerVolumes(), { rain: 1, water: 0.5, wind: 0.4, birds: 1, ambience: 1 });
+
+  ctrl.setEnabled(true, { progress: 0.5, mode: 'focus', status: 'running', weather: 'clear', sessionKey: 'mix-1' });
+  const waterRec = records.find((r) => r.src[0].includes('water-flow'))!;
+  assert.ok(waterRec);
+  const initialPlays = waterRec.plays;
+  const initialFades = waterRec.fades.length;
+
+  // Live adjustment fades smoothly without stopping/restarting the loop
+  ctrl.setLayerVolumes({ water: 0.25 });
+  assert.equal(waterRec.plays, initialPlays);
+  assert.ok(waterRec.fades.length > initialFades);
+  assert.ok(ctrl.getSlotTarget('water-flow') < 0.15);
+
+  // Zero water disables interactive pond drops cleanly
+  ctrl.setLayerVolumes({ water: 0 });
+  clock.advance(3000);
+  assert.equal(ctrl.playWaterDrop(0, 1), false);
+  assert.equal(ctrl.stats.waterDropPlays, 0);
+
+  // Restore water volume -> drops play again
+  ctrl.setLayerVolumes({ water: 0.8 });
+  assert.equal(ctrl.playWaterDrop(0, 1), true);
+  assert.equal(ctrl.stats.waterDropPlays, 1);
+
+  ctrl.dispose();
+});
+
+test('throwing createHowl and audio context suspend/resume never break the controller', () => {
+  const clock = new FakeClock();
+  let suspendCalls = 0;
+  const adapter: AudioAdapter = {
+    unlock: () => { throw new Error('blocked'); },
+    resumeContext: () => { throw new Error('blocked'); },
+    suspendContext: () => { suspendCalls++; },
+    createHowl: () => {
+      throw new Error('decode init failed');
+    },
+  };
+  const ctrl = new BloomAudioController({ adapter, clock });
+
+  assert.doesNotThrow(() => {
+    ctrl.setEnabled(true, { progress: 0, mode: 'focus', status: 'running', weather: 'clear', sessionKey: 'err-1' });
+  });
+  assert.ok(ctrl.stats.loadErrors >= 1);
+
+  // Muting suspends context cleanly after the mute fade finishes
+  ctrl.setEnabled(false);
+  clock.advance(300);
+  assert.equal(suspendCalls, 1);
+
+  ctrl.dispose();
+});
+
+test('repeated session restarts keep a single voice per looping bed', () => {
+  const clock = new FakeClock();
+  const { adapter, records } = makeFakeAdapter(true);
+  const ctrl = new BloomAudioController({ adapter, clock });
+
+  ctrl.setEnabled(true, { progress: 0.5, mode: 'focus', status: 'running', weather: 'clear', sessionKey: 'r1' });
+  const waterRec = records.find((r) => r.src[0].includes('water-flow'))!;
+  assert.equal(waterRec.plays, 1);
+
+  ctrl.onSessionStart({ progress: 0.5, mode: 'focus', status: 'running', weather: 'clear', sessionKey: 'r2' });
+  ctrl.onSessionStart({ progress: 0.5, mode: 'focus', status: 'running', weather: 'clear', sessionKey: 'r3' });
+  ctrl.onSessionResume({ progress: 0.5, mode: 'focus', status: 'running', weather: 'clear', sessionKey: 'r3' });
+  assert.equal(waterRec.plays, 1);
+
+  // Mute -> unmute restores active mix cleanly
+  ctrl.setEnabled(false);
+  clock.advance(250);
+  ctrl.setEnabled(true, { progress: 0.5, mode: 'focus', status: 'running', weather: 'clear', sessionKey: 'r3' });
+  assert.ok(ctrl.getSlotTarget('water-flow') > 0);
+  assert.equal(waterRec.activeIds.size, 1);
+
+  ctrl.dispose();
+});
+

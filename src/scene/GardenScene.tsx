@@ -15,7 +15,11 @@ import { DistantMountains } from './DistantMountains';
 import { ProceduralDetails } from './ProceduralDetails';
 import { LIGHTING_CONFIG } from './lightingConfig';
 import { computeCameraFraming } from './layout';
-import { computeBreakMood, computeMood } from './mood';
+import { computeBreakMood, computeSeasonalMood } from './mood';
+import {
+  type GardenSeason,
+  getSeasonEffectiveWeather,
+} from './seasons';
 import { ContactShadows, MistRibbons, SelectiveBloom } from './AtmosphereFX';
 import { GardenEvents } from './GardenEvents';
 import { WeatherFX } from './WeatherFX';
@@ -23,13 +27,26 @@ import { SunLensFlare } from './SunLensFlare';
 import { DEV_PREVIEW_CONFIG } from '../utils/previewConfig';
 import { captureGardenTopDown } from './topDownCapture';
 import { registerTopDownCaptureHandler } from '../utils/topDownBridge';
+import { LivingGardenProps } from './LivingGardenProps';
+import { LivingGardenModels } from './LivingGardenModels';
 
 import { WeatherMode } from '../utils/timerMath';
+import {
+  composePostcardCanvas,
+  computeExportPixelRatio,
+  downloadCanvasAsPng,
+  formatPostcardFilename,
+  type PostcardExportResult,
+  type PostcardOptions,
+} from '../utils/postcardExport';
+import { compressCanvasToThumbnail, type ThumbnailResult } from '../utils/journalThumbnail';
 
 interface GardenSceneProps {
   gardenSeed: number;
   completedCount: number;
-  completedSteps: number;
+  step1Done: boolean;
+  step2Done: boolean;
+  step3Done: boolean;
   finaleActive: boolean;
   reducedMotion: boolean;
   isSoftGl: boolean;
@@ -37,7 +54,10 @@ interface GardenSceneProps {
   isRunning: boolean;
   isBreakMode?: boolean;
   weather?: WeatherMode;
-  exportPostcardRef?: React.MutableRefObject<(() => Promise<boolean>) | null>;
+  season?: GardenSeason;
+  forcedProgress?: number;
+  exportPostcardRef?: React.MutableRefObject<((options: PostcardOptions) => Promise<PostcardExportResult>) | null>;
+  captureThumbnailRef?: React.MutableRefObject<(() => ThumbnailResult | null) | null>;
   onAutoDowngrade?: () => void;
 }
 
@@ -48,7 +68,9 @@ interface GardenSceneProps {
 export function GardenScene({
   gardenSeed,
   completedCount,
-  completedSteps,
+  step1Done,
+  step2Done,
+  step3Done,
   finaleActive,
   reducedMotion,
   isSoftGl,
@@ -56,12 +78,30 @@ export function GardenScene({
   isRunning,
   isBreakMode = false,
   weather = 'clear',
+  season = 'spring',
+  forcedProgress,
   exportPostcardRef,
+  captureThumbnailRef,
   onAutoDowngrade,
 }: GardenSceneProps) {
+  const effectiveSeason: GardenSeason = DEV_PREVIEW_CONFIG?.season ?? season;
+  const effectiveWeather: WeatherMode = getSeasonEffectiveWeather(
+    effectiveSeason,
+    DEV_PREVIEW_CONFIG?.weather ?? weather,
+  );
   const { gl, scene, camera, size, invalidate } = useThree();
   const keyLightRef = useRef<THREE.DirectionalLight>(null);
-  const growthRef = useRef<number>(useBloomStore.getState().gardenProgress);
+  const forcedProgressRef = useRef<number | undefined>(forcedProgress);
+  useEffect(() => {
+    forcedProgressRef.current = forcedProgress;
+    if (typeof forcedProgress === 'number') {
+      growthRef.current = forcedProgress;
+    }
+    invalidate();
+  }, [forcedProgress, invalidate]);
+  const growthRef = useRef<number>(
+    typeof forcedProgress === 'number' ? forcedProgress : useBloomStore.getState().gardenProgress,
+  );
   const pollinationPulsesRef = useRef<Map<number, number>>(new Map());
   const petalRippleQueueRef = useRef<{ x: number; z: number }[]>([]);
   const castShadow = quality !== 'low' && !isSoftGl;
@@ -74,7 +114,7 @@ export function GardenScene({
 
   const hemiLightRef = useRef<THREE.HemisphereLight>(null);
   const bgColorRef = useRef<THREE.Color>(null);
-  const initMood = useMemo(() => computeMood(0), []);
+  const initMood = useMemo(() => computeSeasonalMood(0, 'spring'), []);
   const layout = useMemo(() => buildGardenLayoutV2(gardenSeed, quality), [gardenSeed, quality]);
 
   const textures = useMemo(() => {
@@ -126,31 +166,49 @@ export function GardenScene({
     };
   }, [gl]);
 
-  // High-resolution postcard capture (>=2560px long edge) restoring renderer size & pixelRatio in finally
+  // Capability-capped high-resolution postcard capture restoring renderer size,
+  // pixelRatio, viewport, and scissor cleanly in finally without resizing CSS layout.
   useEffect(() => {
     if (!exportPostcardRef) return;
-    exportPostcardRef.current = async () => {
+    exportPostcardRef.current = async (options: PostcardOptions): Promise<PostcardExportResult> => {
       const prevRatio = gl.getPixelRatio();
       const prevW = size.width;
       const prevH = size.height;
-      const longEdge = Math.max(prevW, prevH, 1);
-      const scale = Math.min(3.5, Math.max(1, 2560 / longEdge));
-      const targetRatio = Math.min(3.5, Math.max(1, scale));
+      const prevTarget = gl.getRenderTarget();
+      const prevScissorTest = gl.getScissorTest();
+      const maxTex = gl.capabilities?.maxTextureSize ?? 4096;
+      const targetRatio = computeExportPixelRatio(prevW, prevH, quality, isSoftGl, maxTex);
+      const filename = formatPostcardFilename(options.date ?? new Date());
       try {
+        gl.setRenderTarget(null);
+        gl.setScissorTest(false);
         gl.setPixelRatio(targetRatio);
         gl.setSize(prevW, prevH, false);
         gl.render(scene, camera);
-        const dataUrl = gl.domElement.toDataURL('image/png');
-        const link = document.createElement('a');
-        link.download = 'bloomtime-postcard.png';
-        link.href = dataUrl;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        return true;
+
+        const composed = composePostcardCanvas(gl.domElement, options);
+        const ok = await downloadCanvasAsPng(composed, filename);
+        if (!ok) {
+          return {
+            ok: false,
+            message: "Your postcard couldn't be created. Please try again.",
+          };
+        }
+        return {
+          ok: true,
+          filename,
+          width: composed.width,
+          height: composed.height,
+          message: 'Your garden is ready to save.',
+        };
       } catch {
-        return false;
+        return {
+          ok: false,
+          message: "Your postcard couldn't be created. Please try again.",
+        };
       } finally {
+        gl.setRenderTarget(prevTarget);
+        gl.setScissorTest(prevScissorTest);
         gl.setPixelRatio(prevRatio);
         gl.setSize(prevW, prevH, false);
         gl.render(scene, camera);
@@ -160,7 +218,30 @@ export function GardenScene({
     return () => {
       if (exportPostcardRef) exportPostcardRef.current = null;
     };
-  }, [exportPostcardRef, gl, scene, camera, size.width, size.height, invalidate]);
+  }, [exportPostcardRef, gl, scene, camera, size.width, size.height, quality, isSoftGl, invalidate]);
+
+  // Lightweight compressed thumbnail capture using the live scene (zero resize, zero extra context)
+  useEffect(() => {
+    if (!captureThumbnailRef) return;
+    captureThumbnailRef.current = (): ThumbnailResult | null => {
+      const prevTarget = gl.getRenderTarget();
+      const prevScissorTest = gl.getScissorTest();
+      try {
+        gl.setRenderTarget(null);
+        gl.setScissorTest(false);
+        gl.render(scene, camera);
+        return compressCanvasToThumbnail(gl.domElement, 420, 0.72);
+      } catch {
+        return null;
+      } finally {
+        gl.setRenderTarget(prevTarget);
+        gl.setScissorTest(prevScissorTest);
+      }
+    };
+    return () => {
+      if (captureThumbnailRef) captureThumbnailRef.current = null;
+    };
+  }, [captureThumbnailRef, gl, scene, camera]);
 
   // Register cached orthographic top-down capture reusing the live Three.js scene
   // (zero extra WebGL context, zero duplicated geometry, zero extra shadow maps).
@@ -294,18 +375,21 @@ export function GardenScene({
     fogColor: '',
     sunElev: -1,
     brk: false,
+    season: 'spring' as GardenSeason,
   });
 
   const perfRef = useRef({
     warmup: 45,
     emaDelta: 1 / 60,
     slowAccum: 0,
+    fastAccum: 0,
     dprScale: 1,
     downgraded: false,
   });
 
   useEffect(() => {
     perfRef.current.slowAccum = 0;
+    perfRef.current.fastAccum = 0;
     perfRef.current.warmup = 35;
     perfRef.current.dprScale = 1;
     perfRef.current.downgraded = false;
@@ -316,7 +400,10 @@ export function GardenScene({
     const dt = Math.min(rawDelta, 0.25);
     elapsedSecRef.current += dt;
 
-    const targetProgress = useBloomStore.getState().gardenProgress;
+    const targetProgress =
+      typeof forcedProgressRef.current === 'number'
+        ? forcedProgressRef.current
+        : useBloomStore.getState().gardenProgress;
     if (reducedMotion || Math.abs(targetProgress - growthRef.current) > 0.5) {
       growthRef.current = targetProgress;
     } else {
@@ -325,7 +412,7 @@ export function GardenScene({
 
     const p = growthRef.current;
     const breakActive = isBreakMode || DEV_PREVIEW_CONFIG?.mode === 'break';
-    const m = breakActive ? computeBreakMood() : computeMood(p);
+    const m = breakActive ? computeBreakMood() : computeSeasonalMood(p, effectiveSeason);
 
     // Track 2s gentle push-in transition when starting focus
     if (isRunning && !prevRunningRef.current && !reducedMotion && !DEV_PREVIEW_CONFIG) {
@@ -336,13 +423,15 @@ export function GardenScene({
       startTransRef.current = Math.min(2.0, startTransRef.current + dt);
     }
 
-    // Advance smooth 10s completion finale glow & pullback camera choreography
+    // Advance smooth completion finale glow & gentle warm lift (~5.2s reveal)
     const previewFinish = DEV_PREVIEW_CONFIG?.cameraPreset === 'finish';
     if (finaleActive || previewFinish) {
-      finaleTimeRef.current = previewFinish ? 6.5 : Math.min(10.5, finaleTimeRef.current + dt);
+      finaleTimeRef.current = previewFinish ? 2.6 : Math.min(5.6, finaleTimeRef.current + dt);
       bloomBoostRef.current = previewFinish
         ? 0.45
-        : Math.sin(Math.min(1, finaleTimeRef.current / 10.0) * Math.PI);
+        : reducedMotion
+          ? 0.25
+          : Math.sin(Math.min(1, finaleTimeRef.current / 5.2) * Math.PI);
     } else {
       finaleTimeRef.current = 0;
       bloomBoostRef.current = THREE.MathUtils.damp(bloomBoostRef.current, 0, 3.0, dt);
@@ -356,8 +445,13 @@ export function GardenScene({
         ll.keyColor = m.keyColor;
         keyLightRef.current.color.set(m.keyColor);
       }
-      if (ll.brk !== breakActive || Math.abs(ll.sunElev - m.sunElevation) > 0.0001) {
+      if (
+        ll.brk !== breakActive ||
+        ll.season !== effectiveSeason ||
+        Math.abs(ll.sunElev - m.sunElevation) > 0.0001
+      ) {
         ll.brk = breakActive;
+        ll.season = effectiveSeason;
         ll.sunElev = m.sunElevation;
         sunDirTmp
           .set(
@@ -450,12 +544,14 @@ export function GardenScene({
 
     if (isSoftGl) return;
 
-    // Sustained drop below ~42 FPS (>23.8ms/frame) reduces DPR immediately; tier changes wait until between sessions
+    // Sustained drop below ~42 FPS (>23.8ms/frame) reduces DPR immediately; tier changes wait until between sessions.
+    // Sustained headroom above ~55 FPS (<18.2ms/frame) gently restores DPR after 8s to avoid oscillation.
+    const baseDpr = Math.min(window.devicePixelRatio || 1, quality === 'high' ? 1.75 : quality === 'medium' ? 1.35 : 1);
     if (perf.emaDelta > 0.0238) {
+      perf.fastAccum = 0;
       perf.slowAccum += dt;
       if (perf.slowAccum > 2.4) {
         perf.slowAccum = 0;
-        const baseDpr = Math.min(window.devicePixelRatio || 1, quality === 'high' ? 1.75 : quality === 'medium' ? 1.35 : 1);
         if (perf.dprScale > 0.78) {
           perf.dprScale = perf.dprScale > 0.9 ? 0.85 : 0.75;
           gl.setPixelRatio(Math.max(1, Math.round(baseDpr * perf.dprScale * 100) / 100));
@@ -464,8 +560,20 @@ export function GardenScene({
           onAutoDowngrade();
         }
       }
-    } else if (perf.slowAccum > 0) {
-      perf.slowAccum = Math.max(0, perf.slowAccum - dt * 0.5);
+    } else {
+      if (perf.slowAccum > 0) {
+        perf.slowAccum = Math.max(0, perf.slowAccum - dt * 0.5);
+      }
+      if (perf.dprScale < 1 && perf.emaDelta < 0.0182) {
+        perf.fastAccum += dt;
+        if (perf.fastAccum > 8.0) {
+          perf.fastAccum = 0;
+          perf.dprScale = perf.dprScale < 0.8 ? 0.85 : 1;
+          gl.setPixelRatio(Math.max(1, Math.round(baseDpr * perf.dprScale * 100) / 100));
+        }
+      } else if (perf.fastAccum > 0) {
+        perf.fastAccum = Math.max(0, perf.fastAccum - dt * 0.5);
+      }
     }
   });
 
@@ -516,42 +624,51 @@ export function GardenScene({
         reducedMotion={reducedMotion}
         quality={quality}
         isBreakMode={isBreakMode || DEV_PREVIEW_CONFIG?.mode === 'break'}
+        season={effectiveSeason}
       />
 
       <DistantMountains
         growthRef={growthRef}
         quality={quality}
         isBreakMode={isBreakMode || DEV_PREVIEW_CONFIG?.mode === 'break'}
+        season={effectiveSeason}
       />
 
       <GardenTerrain
         layout={layout}
         textures={textures}
         growthRef={growthRef}
-        completedSteps={completedSteps}
+        step1Done={step1Done}
+        step2Done={step2Done}
+        step3Done={step3Done}
         quality={quality}
+        season={effectiveSeason}
       />
 
       <WaterAndStreams
         layout={layout}
         growthRef={growthRef}
-        completedSteps={completedSteps}
+        step3Done={step3Done}
         reducedMotion={reducedMotion}
         castShadow={castShadow}
         isBreakMode={isBreakMode || DEV_PREVIEW_CONFIG?.mode === 'break'}
         quality={quality}
-        weather={DEV_PREVIEW_CONFIG?.weather ?? weather}
+        weather={effectiveWeather}
         gardenSeed={gardenSeed}
         petalRippleQueueRef={petalRippleQueueRef}
+        season={effectiveSeason}
       />
 
       <JapaneseVillage
         textures={textures}
         growthRef={growthRef}
-        completedSteps={completedSteps}
+        step1Done={step1Done}
+        step2Done={step2Done}
+        step3Done={step3Done}
         reducedMotion={reducedMotion}
         castShadow={castShadow}
         isBreakMode={isBreakMode || DEV_PREVIEW_CONFIG?.mode === 'break'}
+        season={effectiveSeason}
       />
 
       <GardenFlora
@@ -560,6 +677,7 @@ export function GardenScene({
         growthRef={growthRef}
         pollinationPulsesRef={pollinationPulsesRef}
         quality={quality}
+        season={effectiveSeason}
       />
 
       <ProceduralDetails
@@ -570,10 +688,36 @@ export function GardenScene({
         castShadow={castShadow}
       />
 
+      <LivingGardenProps
+        textures={textures}
+        gardenSeed={gardenSeed}
+        growthRef={growthRef}
+        reducedMotion={reducedMotion}
+        quality={quality}
+        castShadow={castShadow}
+        isBreakMode={isBreakMode || DEV_PREVIEW_CONFIG?.mode === 'break'}
+        weather={effectiveWeather}
+        season={effectiveSeason}
+      />
+
+      <LivingGardenModels
+        gardenSeed={gardenSeed}
+        growthRef={growthRef}
+        reducedMotion={reducedMotion}
+        quality={quality}
+        castShadow={castShadow}
+        isBreakMode={isBreakMode || DEV_PREVIEW_CONFIG?.mode === 'break'}
+      />
+
       <ContactShadows />
-      <MistRibbons growthRef={growthRef} elapsedSecRef={elapsedSecRef} reducedMotion={reducedMotion} />
+      <MistRibbons
+        growthRef={growthRef}
+        elapsedSecRef={elapsedSecRef}
+        reducedMotion={reducedMotion}
+        season={effectiveSeason}
+      />
       <WeatherFX
-        weather={DEV_PREVIEW_CONFIG?.weather ?? weather}
+        weather={effectiveWeather}
         growthRef={growthRef}
         reducedMotion={reducedMotion}
         quality={quality}
@@ -582,7 +726,9 @@ export function GardenScene({
       <GardenEvents
         gardenSeed={gardenSeed}
         completedCount={completedCount}
-        completedSteps={completedSteps}
+        step1Done={step1Done}
+        step2Done={step2Done}
+        step3Done={step3Done}
         growthRef={growthRef}
         finaleTimeRef={finaleTimeRef}
         elapsedSecRef={elapsedSecRef}
@@ -591,8 +737,9 @@ export function GardenScene({
       <SunLensFlare
         growthRef={growthRef}
         bloomBoostRef={bloomBoostRef}
-        weather={DEV_PREVIEW_CONFIG?.weather ?? weather}
+        weather={effectiveWeather}
         isBreakMode={isBreakMode || DEV_PREVIEW_CONFIG?.mode === 'break'}
+        season={effectiveSeason}
       />
       <SelectiveBloom enabled={quality === 'high' && !isSoftGl} bloomBoostRef={bloomBoostRef} />
     </>

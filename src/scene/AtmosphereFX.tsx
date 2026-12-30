@@ -14,7 +14,8 @@ import {
   WISTERIA_ANCHOR,
 } from './layout';
 import { groundHeightAt } from './terrain';
-import { computeMood } from './mood';
+import { computeSeasonalMood } from './mood';
+import type { GardenSeason } from './seasons';
 
 const _dummy = new THREE.Object3D();
 
@@ -134,14 +135,17 @@ export function MistRibbons({
   growthRef,
   elapsedSecRef,
   reducedMotion,
+  season = 'spring',
 }: {
   growthRef: React.MutableRefObject<number>;
   elapsedSecRef: React.MutableRefObject<number>;
   reducedMotion: boolean;
+  season?: GardenSeason;
 }) {
   const matRefs = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
   const meshRefs = useRef<(THREE.Mesh | null)[]>([]);
   const texture = useMemo(() => createMistTexture(), []);
+  const tmpSunCol = useMemo(() => new THREE.Color(), []);
 
   const ribbons = useMemo(
     () => [
@@ -157,17 +161,19 @@ export function MistRibbons({
   useFrame(() => {
     if (typeof document !== 'undefined' && document.hidden) return;
     const t = elapsedSecRef.current * (reducedMotion ? 0.25 : 1);
-    const m = computeMood(growthRef.current);
+    const m = computeSeasonalMood(growthRef.current, season);
+    tmpSunCol.set(m.sunHaloColor);
     for (let i = 0; i < ribbons.length; i++) {
       const r = ribbons[i];
       const mesh = meshRefs.current[i];
       const mat = matRefs.current[i];
       if (mesh) {
         mesh.position.x = r.baseX + Math.sin(t * r.speed + r.phase) * 2.4;
+        mesh.position.y = r.y + Math.cos(t * r.speed * 0.65 + r.phase) * 0.14;
       }
       if (mat) {
-        mat.opacity = m.mistRibbonOpacity * (i === 0 ? 0.42 : i === 1 ? 0.56 : 0.48);
-        mat.color.set(m.fogColor);
+        mat.opacity = m.mistRibbonOpacity * (i === 0 ? 0.40 : i === 1 ? 0.54 : 0.46);
+        mat.color.set(m.fogColor).lerp(tmpSunCol, 0.18 * m.sunOpacity);
       }
     }
   });
@@ -215,9 +221,9 @@ function ActiveSelectiveBloom({
     const renderPass = new RenderPass(scene, camera);
     const bloomPass = new UnrealBloomPass(
       new THREE.Vector2(Math.max(1, size.width), Math.max(1, size.height)),
-      0.34,
-      0.42,
-      1.04,
+      0.26,
+      0.40,
+      1.12,
     );
     const outputPass = new OutputPass();
     comp.addPass(renderPass);
@@ -233,13 +239,15 @@ function ActiveSelectiveBloom({
 
   useEffect(() => {
     return () => {
+      composer.bloomPass.dispose?.();
       composer.comp.dispose();
     };
   }, [composer]);
 
   useFrame(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const boost = bloomBoostRef ? bloomBoostRef.current : 0;
-    composer.bloomPass.strength = 0.34 + boost * 0.24;
+    composer.bloomPass.strength = 0.26 + boost * 0.20;
     composer.comp.render();
   }, 1);
 

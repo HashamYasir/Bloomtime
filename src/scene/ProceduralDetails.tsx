@@ -11,11 +11,13 @@ import {
   STEPPING_STONES,
   TORII_ANCHOR,
   WISTERIA_ANCHOR,
+  computeWaterSurfaceY,
   createSeededRng,
   groundHeightAt,
   isInsidePond,
 } from './terrain';
 import { HERO_TREE_ANCHORS, LANTERN_SPOTS } from './layout';
+import { ANGEL_STATUE_ANCHOR } from './wildlifeConfig';
 
 interface ProceduralDetailsProps {
   textures: GardenTextureSet;
@@ -297,6 +299,8 @@ export function ProceduralDetails({
     LANTERN_SPOTS.forEach((ls) => {
       addMossCluster(ls.x, ls.z, 2, 0.34, 0.3);
     });
+    // Soft cushion moss mounds grounding the angel statue plinth on the left slope
+    addMossCluster(ANGEL_STATUE_ANCHOR.x, ANGEL_STATUE_ANCHOR.z, 4, 0.56, 0.38);
 
     // 3. Lake shoreline swaying water reeds (keeping bridge corridor & south reflection open!)
     const reedAngles = [-2.9, -2.55, -2.22, -1.92, -1.05, -0.72, -0.38, -0.05, 0.28, 0.62, 2.48, 2.82];
@@ -533,12 +537,33 @@ export function ProceduralDetails({
     }
   }, [data]);
 
-  // Subtle living breeze sway on water reeds, cattails & tall susuki grass tufts
+  // Subtle living breeze sway on water reeds, cattails, tall susuki grass tufts & water-tracked duckweed
   useFrame(({ clock }) => {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const t = clock.getElapsedTime();
     const swayAmp = reducedMotion ? 0.015 : 0.048;
     const gState = computeGardenGrowth(growthRef.current);
     const growthScale = 0.62 + gState.grassGrowth * 0.42;
+
+    if (duckweedRef.current) {
+      const fill = gState.pondFill;
+      const visible = fill >= 0.24;
+      duckweedRef.current.visible = visible;
+      if (visible) {
+        const wy = computeWaterSurfaceY(fill) + 0.014;
+        const duckScale = THREE.MathUtils.smoothstep(fill, 0.24, 0.56);
+        data.duckweed.forEach((d, i) => {
+          const drift = reducedMotion ? 0 : Math.sin(t * 0.42 + i * 1.3) * 0.024;
+          const bob = reducedMotion ? 0 : Math.sin(t * 1.1 + i * 0.9) * 0.004;
+          _dummy.position.set(d.x + drift, wy + bob, d.z + drift * 0.6);
+          _dummy.rotation.set(0, d.rotY + drift * 2.0, 0);
+          _dummy.scale.set(d.s * duckScale, 1, d.s * duckScale);
+          _dummy.updateMatrix();
+          duckweedRef.current!.setMatrixAt(i, _dummy.matrix);
+        });
+        duckweedRef.current.instanceMatrix.needsUpdate = true;
+      }
+    }
 
     if (reedRef.current) {
       data.reeds.forEach((r, i) => {
@@ -652,6 +677,7 @@ export function ProceduralDetails({
       <instancedMesh
         ref={duckweedRef}
         args={[geos.duckweed, undefined, data.duckweed.length]}
+        visible={false}
       >
         <meshStandardMaterial color="#FFFFFF" roughness={0.68} side={THREE.DoubleSide} />
       </instancedMesh>

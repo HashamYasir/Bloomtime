@@ -1,4 +1,4 @@
-import { Component, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, ReactNode, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
@@ -14,18 +14,27 @@ import { LIGHTING_CONFIG } from './lightingConfig';
 import { SvgGardenFallback } from '../components/SvgGardenFallback';
 
 import { WeatherMode } from '../utils/timerMath';
+import type { GardenSeason } from './seasons';
+import type { PostcardExportResult, PostcardOptions } from '../utils/postcardExport';
+import type { ThumbnailResult } from '../utils/journalThumbnail';
 
 interface GardenCanvasProps {
   gardenSeed: number;
   completedCount: number;
-  completedSteps: number;
+  step1Done: boolean;
+  step2Done: boolean;
+  step3Done: boolean;
   finaleActive: boolean;
   reducedMotion: boolean;
   qualityMode: QualityMode;
   isRunning: boolean;
   isBreakMode?: boolean;
   weather?: WeatherMode;
-  exportPostcardRef?: React.MutableRefObject<(() => Promise<boolean>) | null>;
+  season?: GardenSeason;
+  forcedProgress?: number;
+  exportPostcardRef?: React.MutableRefObject<((options: PostcardOptions) => Promise<PostcardExportResult>) | null>;
+  captureThumbnailRef?: React.MutableRefObject<(() => ThumbnailResult | null) | null>;
+  onActiveQualityChange?: (tier: QualityTier) => void;
 }
 
 class SceneErrorBoundary extends Component<
@@ -55,17 +64,23 @@ function LiveSvgFallback() {
   return <SvgGardenFallback progress={progress} weather={mode === 'break' ? 'clear' : weather} />;
 }
 
-export function GardenCanvas({
+export const GardenCanvas = memo(function GardenCanvas({
   gardenSeed,
   completedCount,
-  completedSteps,
+  step1Done,
+  step2Done,
+  step3Done,
   finaleActive,
   reducedMotion,
   qualityMode,
   isRunning,
   isBreakMode = false,
   weather = 'clear',
+  season = 'spring',
+  forcedProgress,
   exportPostcardRef,
+  captureThumbnailRef,
+  onActiveQualityChange,
 }: GardenCanvasProps) {
   const [contextLost, setContextLost] = useState(false);
   const [viewportWidth, setViewportWidth] = useState(() =>
@@ -118,9 +133,13 @@ export function GardenCanvas({
 
   const activeQuality = isRunning ? lockedQuality : resolvedTier;
 
+  useEffect(() => {
+    onActiveQualityChange?.(activeQuality);
+  }, [activeQuality, onActiveQualityChange]);
+
   const handleDeferredDowngrade = useCallback(() => {
     pendingDowngradeRef.current = Math.min(2, pendingDowngradeRef.current + 1);
-    if (!useBloomStore.getState().status || useBloomStore.getState().status !== 'running') {
+    if (useBloomStore.getState().status !== 'running') {
       setAutoDowngradeCount(pendingDowngradeRef.current);
     }
   }, []);
@@ -181,6 +200,7 @@ export function GardenCanvas({
       className="absolute inset-0"
       data-testid="garden-canvas-container"
       data-quality={activeQuality}
+      data-season={season}
       data-context-lost={contextLost ? 'true' : 'false'}
     >
       {/* Keep Canvas permanently mounted so webglcontextrestored can recover cleanly */}
@@ -198,7 +218,9 @@ export function GardenCanvas({
           <GardenScene
             gardenSeed={gardenSeed}
             completedCount={completedCount}
-            completedSteps={completedSteps}
+            step1Done={step1Done}
+            step2Done={step2Done}
+            step3Done={step3Done}
             finaleActive={finaleActive}
             reducedMotion={reducedMotion}
             isSoftGl={softGl}
@@ -206,7 +228,10 @@ export function GardenCanvas({
             isRunning={isRunning}
             isBreakMode={isBreakMode}
             weather={weather}
+            season={season}
+            forcedProgress={forcedProgress}
             exportPostcardRef={exportPostcardRef}
+            captureThumbnailRef={captureThumbnailRef}
             onAutoDowngrade={handleDeferredDowngrade}
           />
         </Canvas>
@@ -234,4 +259,4 @@ export function GardenCanvas({
       )}
     </div>
   );
-}
+});

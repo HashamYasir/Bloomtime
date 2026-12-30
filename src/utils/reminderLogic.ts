@@ -23,6 +23,7 @@ export interface ReminderContext {
   durationMs: number;
   tabHidden: boolean;
   dialogOrInputActive: boolean;
+  controlsHidden?: boolean;
 }
 
 export interface ReminderTrackerState {
@@ -154,7 +155,7 @@ export function createReminderTrackerState(sessionId = 'default'): ReminderTrack
 function isBaseEligible(ctx: ReminderContext, state: ReminderTrackerState): boolean {
   if (!ctx.remindersEnabled) return false;
   if (ctx.mode !== 'focus' || ctx.status !== 'running') return false;
-  if (ctx.tabHidden || ctx.dialogOrInputActive) return false;
+  if (ctx.tabHidden || ctx.dialogOrInputActive || ctx.controlsHidden) return false;
 
   const maxAllowed = getMaxRemindersForDuration(ctx.durationMinutes);
   if (maxAllowed <= 0 || state.remindersShown >= maxAllowed) return false;
@@ -328,7 +329,8 @@ export function evaluateGardenInteraction(
     ctx.mode !== 'focus' ||
     ctx.status !== 'running' ||
     ctx.tabHidden ||
-    ctx.dialogOrInputActive
+    ctx.dialogOrInputActive ||
+    ctx.controlsHidden
   ) {
     return {
       nextState: {

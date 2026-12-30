@@ -26,6 +26,11 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+          // Exclude backup archives in public/models from production output
+          const distBackupZip = path.resolve(distDir, 'models/backup.zip');
+          if (fs.existsSync(distBackupZip)) {
+            fs.rmSync(distBackupZip, {force: true});
+          }
         },
       },
     ],

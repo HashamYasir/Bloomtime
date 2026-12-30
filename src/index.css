@@ -28,6 +28,7 @@ body,
 #root {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   margin: 0;
   padding: 0;
   overflow: hidden;
@@ -82,39 +83,48 @@ a:focus-visible {
 
 /* Sky-tinted receding translucent surfaces adapting across dawn, golden hour, and moonlit break */
 :root {
-  --surface-bg: rgba(242, 244, 244, 0.76);
-  --surface-subtle-bg: rgba(238, 241, 242, 0.72);
-  --surface-border: rgba(44, 58, 46, 0.14);
-  --surface-ink: #253328;
-  --surface-ink-muted: #4D5E50;
+  --surface-bg: rgba(244, 245, 243, 0.84);
+  --surface-subtle-bg: rgba(241, 243, 242, 0.8);
+  --surface-border: rgba(44, 58, 46, 0.16);
+  --surface-ink: #223025;
+  --surface-ink-muted: #425245;
+  --focus-ring: #3F6142;
 }
 
 body[data-mode="break"] {
-  --surface-bg: rgba(226, 232, 244, 0.82);
-  --surface-subtle-bg: rgba(218, 226, 240, 0.78);
-  --surface-border: rgba(58, 76, 108, 0.22);
-  --surface-ink: #1E293B;
-  --surface-ink-muted: #475569;
+  --surface-bg: rgba(226, 232, 244, 0.86);
+  --surface-subtle-bg: rgba(220, 228, 241, 0.82);
+  --surface-border: rgba(58, 76, 108, 0.24);
+  --surface-ink: #1A2436;
+  --surface-ink-muted: #364559;
+  --focus-ring: #3E5B7D;
+}
+
+button:focus-visible,
+input:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .botanical-surface {
   background-color: var(--surface-bg);
-  backdrop-filter: blur(12px) saturate(1.12);
-  -webkit-backdrop-filter: blur(12px) saturate(1.12);
+  backdrop-filter: blur(13px) saturate(1.12);
+  -webkit-backdrop-filter: blur(13px) saturate(1.12);
   border: 1px solid var(--surface-border);
   box-shadow:
     0 12px 32px -14px rgba(18, 28, 24, 0.24),
     0 2px 8px -2px rgba(18, 28, 24, 0.08);
-  transition: background-color 600ms ease, border-color 600ms ease, opacity 350ms ease;
+  transition: background-color 500ms ease, border-color 500ms ease, opacity 280ms ease;
 }
 
 .botanical-surface-subtle {
   background-color: var(--surface-subtle-bg);
-  backdrop-filter: blur(10px) saturate(1.1);
-  -webkit-backdrop-filter: blur(10px) saturate(1.1);
+  backdrop-filter: blur(11px) saturate(1.1);
+  -webkit-backdrop-filter: blur(11px) saturate(1.1);
   border: 1px solid var(--surface-border);
   box-shadow: 0 4px 16px -6px rgba(18, 28, 24, 0.18);
-  transition: background-color 600ms ease, border-color 600ms ease, opacity 350ms ease;
+  transition: background-color 500ms ease, border-color 500ms ease, opacity 280ms ease;
 }
 
 /* Remove number input spinners */
@@ -130,11 +140,11 @@ input[type="number"] {
 /* Subtle stepping-stone glow & sakura petal spark for Focus Path milestones */
 @keyframes stone-awaken {
   0% {
-    transform: scale(0.92);
-    opacity: 0.7;
+    transform: scale(0.95);
+    opacity: 0.78;
   }
   55% {
-    transform: scale(1.08);
+    transform: scale(1.04);
     opacity: 1;
   }
   100% {
@@ -145,24 +155,39 @@ input[type="number"] {
 
 @keyframes petal-spark {
   0% {
-    transform: translate(0, 0) scale(0.5) rotate(0deg);
+    transform: translate(0, 0) scale(0.6) rotate(0deg);
     opacity: 0;
   }
   30% {
-    opacity: 0.95;
+    opacity: 0.92;
   }
   100% {
-    transform: translate(var(--tx, 10px), var(--ty, -18px)) scale(0.95) rotate(48deg);
+    transform: translate(var(--tx, 10px), var(--ty, -18px)) scale(0.95) rotate(42deg);
     opacity: 0;
   }
 }
 
+@keyframes panel-reveal {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.panel-reveal {
+  animation: panel-reveal 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .stone-awakened {
-  animation: stone-awaken 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: stone-awaken 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .petal-spark {
-  animation: petal-spark 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: petal-spark 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes reminder-enter {
@@ -186,11 +211,25 @@ input[type="number"] {
 }
 
 .reminder-enter {
-  animation: reminder-enter 320ms ease-out both;
+  animation: reminder-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .reminder-enter-fade {
-  animation: reminder-enter-fade 280ms ease-out both;
+  animation: reminder-enter-fade 220ms ease-out both;
+}
+
+/* Honor both OS reduced-motion preference and the in-app Reduced Motion setting */
+body[data-reduced-motion="true"] *,
+body[data-reduced-motion="true"] *::before,
+body[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+body[data-reduced-motion="true"] .petal-spark {
+  display: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
